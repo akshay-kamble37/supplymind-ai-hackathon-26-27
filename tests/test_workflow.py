@@ -329,9 +329,9 @@ def test_workflow_backoff_and_bounded_retry(setup,monkeypatch):
     a,f,o,root,order=setup
     job_id=post(a,root+'/workflow-jobs/enqueue')['queued'][0]
     url=root+'/workflow-jobs/'+job_id
-    original=workflow_jobs.run_graph
+    original=workflow_jobs.resume_graph
     def fail(*args,**kwargs):raise RuntimeError('Transient test failure')
-    monkeypatch.setattr(workflow_jobs,'run_graph',fail)
+    monkeypatch.setattr(workflow_jobs,'resume_graph',fail)
     first=post(a,url+'/process')
     assert first['attempts']==1 and first['steps_completed']==0 and first['next_attempt_at']>now()
     assert post(a,url+'/process')['attempts']==1
@@ -341,7 +341,7 @@ def test_workflow_backoff_and_bounded_retry(setup,monkeypatch):
             job=s.get(WorkflowJob,job_id);run=s.get(AgentRun,job.run_id);run.result={**run.result,'next_attempt_at':0}
         assert post(a,url+'/process')['attempts']==attempt
     assert get(a,url+'/progress')['status']=='FAILED'
-    monkeypatch.setattr(workflow_jobs,'run_graph',original)
+    monkeypatch.setattr(workflow_jobs,'resume_graph',original)
     assert post(a,url+'/retry')['status']=='QUEUED'
     for _ in range(first['steps_total']):p=post(a,url+'/process')
     assert p['status']=='COMPLETED' and p['steps_completed']==p['steps_total']
@@ -714,3 +714,19 @@ def test_indic_lexical_evidence_preserves_marks(setup):
     assert r['results'][0]['document_id']==doc['id']
     assert not r['candidate_scan_truncated']
     post(o,root+'/knowledge/search',{'query':'साठा'},404)
+
+
+def test_native_graph_checkpoint_resume():
+    from app.intelligence import resume_graph
+    from app.graph_checkpoint import JobSaver
+    import json
+    selected=['detect_stock_shortage','check_stock_availability']
+    snap={'order':{'quantity':5},'stock':[]}
+    # Exercise actual native graph with a fresh saver instance per invocation.
+    events,saved=resume_graph(selected,snap,'test-native')
+    assert len(events)==1 and events[0]['tool']==selected[0]
+    restored=json.loads(json.dumps(saved))
+    final,finished=resume_graph(selected,snap,'test-native',restored,events)
+    assert final[:1]==events and [e['tool'] for e in final]==selected
+    assert finished['checkpoints']
+    with pytest.raises(ValueError):JobSaver('test-native',restored).get_tuple({'configurable':{'thread_id':'other'}})

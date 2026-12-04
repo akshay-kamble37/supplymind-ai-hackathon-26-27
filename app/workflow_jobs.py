@@ -7,7 +7,7 @@ from fastapi import Depends
 from sqlalchemy import select
 from .db import *
 from .main import app,P,db,org_context,guard,lock_org,owned,output,audit,error,PLAN,MODELS,snapshot,fingerprint
-from .intelligence import copilot,CopilotInput,TEMPLATES,run_graph
+from .intelligence import copilot,CopilotInput,TEMPLATES,resume_graph
 from .main import tool_snapshot
 import time
 
@@ -71,11 +71,10 @@ def advance(job,ctx,s):
     if checkpoint.get('next_attempt_at',0)>now():return job_progress(job,s)
     if index>=len(selected):error(409,'Invalid checkpoint')
     try:
-        start=time.monotonic()
-        step=run_graph([selected[index]],snap)
-        for event in step:event['duration_ms']=round((time.monotonic()-start)*1000,3)
-        events.extend(step);index+=1
-        checkpoint.update({'events':events,'next_index':index,'attempts':0,'analysis_fingerprint':full})
+        events,native=resume_graph(selected,snap,job.id,checkpoint.get('native_checkpoint'),events)
+        index=len(events)
+        if [e['tool'] for e in events]!=selected[:index]:raise RuntimeError('Checkpoint tool sequence mismatch')
+        checkpoint.update({'events':events,'next_index':index,'attempts':0,'analysis_fingerprint':full,'native_checkpoint':native,'mode':'native_checkpointed_langgraph'})
         checkpoint.pop('last_error',None);checkpoint.pop('next_attempt_at',None)
         if index==len(selected):
             run.status='COMPLETED';job.status='COMPLETED';job.completed_at=now()

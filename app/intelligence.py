@@ -36,7 +36,7 @@ class State(TypedDict):
  pending:list[str]
  events:list[dict]
  group:str
-def run_graph(selected,snap):
+def build_graph(snap):
  from langgraph.graph import StateGraph,START,END
  def supervisor(state): return {'group':REGISTRY[state['pending'][0]][0] if state['pending'] else 'done'}
  def worker(group):
@@ -51,7 +51,24 @@ def run_graph(selected,snap):
   graph.add_node(group,worker(group));graph.add_edge(group,'supervisor')
  graph.add_edge(START,'supervisor')
  graph.add_conditional_edges('supervisor',lambda state:state['group'],{**{g:g for g in GROUPS},'done':END})
- return graph.compile().invoke({'pending':selected,'events':[],'group':''},config={'recursion_limit':24})['events']
+ return graph
+
+def run_graph(selected,snap):
+ return build_graph(snap).compile().invoke({'pending':selected,'events':[],'group':''},config={'recursion_limit':24})['events']
+
+def resume_graph(selected,snap,thread_id,saved=None,previous=None):
+ from .graph_checkpoint import JobSaver
+ saver=JobSaver(thread_id,saved)
+ graph=build_graph(snap).compile(checkpointer=saver,interrupt_after=GROUPS)
+ config={**saver.config(),'recursion_limit':24}
+ previous=previous or []
+ initial=None if saved else {'pending':selected[len(previous):],'events':previous,'group':''}
+ state=graph.invoke(initial,config=config)
+ if len(state['events'])!=len(previous)+1:raise RuntimeError('Expected exactly one read-only tool step')
+ if not state['pending']:
+  state=graph.invoke(None,config=config)
+  if graph.get_state(config).next:raise RuntimeError('Graph did not complete')
+ return state['events'],saver.export()
 @app.post(P+'/copilot')
 def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  return analyze(data,ctx,s,[])
