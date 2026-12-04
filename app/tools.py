@@ -9,7 +9,7 @@ def available(snap): return sum(x['quantity']-x['reserved'] for x in snap['stock
 def inventory(s): return {'inventory':s['stock']}
 def availability(s): return {'available':available(s),'requested':s['order']['quantity']}
 def shortage(s): return {'shortage':max(0,s['order']['quantity']-available(s))}
-def suppliers(s): return {'offers':[{k:o[k] for k in ('id','supplier','active','capacity','lead_days','price_paise')} for o in s['offers']]}
+def suppliers(s): return {'offers':[{**{k:o[k] for k in ('id','supplier','active','capacity','lead_days','price_paise')},'minimum_order_units':o.get('minimum_order_units',1)} for o in s['offers']]}
 def quotes(s): return {'offers':sorted(suppliers(s)['offers'],key=lambda o:(o['price_paise'],o['id']))}
 def capacity(s): return {'eligible_capacity':sum(o['capacity'] for o in s['offers'] if o['active'] and o['lead_days']<=s['order']['deadline_days'])}
 def impact(s): return {'order_id':s['order']['id'],'ordered':s['order']['quantity'],'shortage':shortage(s)['shortage'],'deadline_days':s['order']['deadline_days']}

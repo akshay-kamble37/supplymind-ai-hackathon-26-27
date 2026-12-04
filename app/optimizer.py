@@ -22,6 +22,12 @@ def optimize_linear(data):
 
 def optimize(data):
     import os
+    # A greedy allocation cannot enforce a minimum purchase lot.
+    if any(o.get('minimum_order_units',1)>1 for o in data['offers']):
+        from .solver import solve
+        result=solve(data)
+        if result is None:raise RuntimeError('Minimum-order solver unavailable')
+        return result
     if os.getenv('OPTIMIZATION_ENGINE','linear')=='ortools':
         from .solver import solve
         result=solve(data)

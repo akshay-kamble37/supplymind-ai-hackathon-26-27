@@ -607,3 +607,21 @@ def test_portfolio_shared_transport_and_atomic_execution(setup,monkeypatch):
     assert post(a,url+'/execute')['result']==execution['result']
     assert get(a,root+'/dashboard')['committed_paise']==execution['result']['total_cost_paise']
     assert len(get(a,root+'/records/shipment_schedules'))==2
+
+def test_persisted_minimum_order_policy_enforced(setup):
+    a,f,o,root,order=setup
+    offer=next(x for x in get(a,root+'/records/offers') if x['lead_days']==2)
+    url=root+'/offers/'+offer['id']+'/minimum-order'
+    post(f,url,{'minimum_order_units':100,'reason':'Test contract'},403)
+    post(a,url,{'minimum_order_units':100,'reason':'Test contract'})
+    assert next(x for x in get(a,root+'/offer-policies') if x['offer_id']==offer['id'])['minimum_order_units']==100
+    result=post(a,root+'/plans',{'order_id':order})['proposal']
+    assert result['solver_status']=='INFEASIBLE' # 100 units exceed remaining budget
+    post(a,root+'/operations',{'request_key':'moq-small-purchase','action':{'kind':'PROCUREMENT_DRAFT','offer_id':offer['id'],'quantity':1}},409)
+    post(a,url,{'minimum_order_units':80,'reason':'Revised contract'})
+    plan=post(a,root+'/plans',{'order_id':order})
+    assert plan['proposal']['solver_status']=='OPTIMAL'
+    assert plan['proposal']['purchases'][0]['quantity']==80
+    post(f,root+'/plans/'+plan['id']+'/approve')
+    post(a,url,{'minimum_order_units':100,'reason':'Updated contract'})
+    assert post(a,root+'/plans/'+plan['id']+'/execute')['plan']['status']=='STALE'

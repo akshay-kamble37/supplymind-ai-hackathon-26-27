@@ -40,7 +40,7 @@ def solve(data,objective='cost'):
             cap=min(demand,x['capacity'],budget//x['price_paise'])
             if cap<=0:continue
             v=model.new_int_var(0,cap,'offer_'+oid+'_'+x['id']);use=model.new_bool_var('use_'+oid+'_'+x['id'])
-            model.add(v>=use);model.add(v<=cap*use)
+            model.add(v>=x.get('minimum_order_units',1)*use);model.add(v<=cap*use)
             offer_caps.setdefault(x['id'],(x['capacity'],[]))[1].append(v)
             offers.append((x,v));terms.append(v);costs.append(v*x['price_paise']);lead_terms.append(x['lead_days']*use)
         for x in providers:

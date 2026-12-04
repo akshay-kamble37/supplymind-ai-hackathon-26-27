@@ -20,7 +20,7 @@ def validate(candidate,source,minimums):
     if not all(x['stock_id'] in stocks and 0<x['quantity']<=stocks[x['stock_id']]['quantity']-stocks[x['stock_id']]['reserved'] for x in allocations):error(409,'Stock allocation invalid')
     for x in purchases:
         o=offers.get(x['offer_id'])
-        if not o or not o['active'] or not max(1,minimums.get(o['id'],1))<=x['quantity']<=o['capacity'] or x['cost_paise']!=o['price_paise']*x['quantity'] or x['lead_days']!=o['lead_days']:error(409,'Supplier allocation invalid')
+        if not o or not o['active'] or not max(o.get('minimum_order_units',1),minimums.get(o['id'],1))<=x['quantity']<=o['capacity'] or x['cost_paise']!=o['price_paise']*x['quantity'] or x['lead_days']!=o['lead_days']:error(409,'Supplier allocation invalid')
     demand=order['quantity'];ready=max([x['lead_days'] for x in purchases],default=0)
     cost=sum(x['cost_paise'] for x in purchases);total=cost+carrier['cost_paise']
     if sum(x['quantity'] for x in allocations+purchases)!=demand or carrier['capacity']<demand or ready+carrier['lead_days']>order['deadline_days'] or total>snap['budget_paise']-snap['committed_paise']:error(409,'Combined constraints failed')

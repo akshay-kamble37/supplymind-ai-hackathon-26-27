@@ -98,9 +98,12 @@ def preview(s,oid,action):
     if kind=='PROCUREMENT_DRAFT':
         offer=owned(s,Offer,action['offer_id'],oid); supplier=owned(s,Supplier,offer.supplier_id,oid)
         if not supplier.active or offer.capacity<action['quantity']: error(409,'Supplier capacity unavailable')
+        from .offer_policies import minimums
+        minimum=minimums(s,oid,[offer.id]).get(offer.id,{}).get('minimum_order_units',1)
+        if action['quantity']<minimum:error(409,'Purchase quantity below recorded supplier minimum')
         org=s.get(Organization,oid); cost=offer.price_paise*action['quantity']
         if cost>org.budget_paise-org.committed_paise: error(409,'Insufficient budget')
-        return {'cost_paise':cost,'capacity':offer.capacity,'price_paise':offer.price_paise,'committed_paise':org.committed_paise,'budget_paise':org.budget_paise}
+        return {'cost_paise':cost,'capacity':offer.capacity,'price_paise':offer.price_paise,'committed_paise':org.committed_paise,'budget_paise':org.budget_paise,**({'minimum_order_units':minimum} if minimum>1 else {})}
     shipment=owned(s,Shipment,action['shipment_id'],oid)
     if action['status'] not in NEXT.get(shipment.status,set()): error(409,'Invalid shipment transition')
     result={'previous_status':shipment.status,'next_status':action['status']}

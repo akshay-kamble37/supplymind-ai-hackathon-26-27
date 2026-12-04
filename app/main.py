@@ -150,7 +150,7 @@ def owned(s,model,id,org_id):
  if not obj: error(404,'Record not found')
  return obj
 def rows(s,model,org_id): return list(s.scalars(select(model).where(model.org_id==org_id).order_by(model.id)))
-EVENT_ACTIONS={'inventory.created','inventory.updated','inventory.reserved','inventory.released','offer.created','offer.updated','supplier.updated','order.created','budget.updated','disruption.ticket_created','operation.execute','demo.seeded','extended_demo.seeded'}
+EVENT_ACTIONS={'inventory.created','inventory.updated','inventory.reserved','inventory.released','offer.created','offer.updated','offer.minimum_order_updated','supplier.updated','order.created','budget.updated','disruption.ticket_created','operation.execute','demo.seeded','extended_demo.seeded'}
 def audit(s,ctx,action,detail):
  s.add(Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action=action,detail=detail))
  if action in EVENT_ACTIONS: s.add(DomainEvent(org_id=ctx[1].org_id,actor_id=ctx[0].id,event_type=action,payload=detail))
@@ -311,6 +311,11 @@ def snapshot(s,oid,order_id):
  offers=[]
  for offer,sup in s.execute(select(Offer,Supplier).join(Supplier,(Supplier.id==Offer.supplier_id)&(Supplier.org_id==oid)).where(Offer.org_id==oid,Offer.product_id==order.product_id).order_by(Offer.id)):
   offers.append({**output(offer),'active':sup.active,'supplier':sup.name})
+ from .offer_policies import minimums
+ policies=minimums(s,oid,[x['id'] for x in offers])
+ for offer in offers:
+  minimum=policies.get(offer['id'],{}).get('minimum_order_units',1)
+  if minimum>1:offer['minimum_order_units']=minimum
  return {'order':output(order),'stock':stocks,'offers':offers,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise}
 def fingerprint(data): return digest(json.dumps(data,sort_keys=True,separators=(',',':')))
 @app.post(P+'/simulations')
@@ -455,4 +460,4 @@ from . import memory
 
 from . import mcp_credentials
 
-from . import monitoring,incidents,portfolio
+from . import monitoring,incidents,portfolio,offer_policies

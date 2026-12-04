@@ -28,7 +28,7 @@ def candidates(snap,minimums=None,objective='cost'):
         for i,o in enumerate(offers):
             if not o['active'] or o['lead_days']>limit:continue
             cap=min(demand,o['capacity'],available_budget//o['price_paise'])
-            moq=max(1,minimums.get(o['id'],1))
+            moq=max(o.get('minimum_order_units',1),minimums.get(o['id'],1))
             if cap<moq:continue
             q=model.new_int_var(0,cap,f'q_{i}');used=model.new_bool_var(f'u_{i}')
             model.add(q>=moq*used);model.add(q<=cap*used)
@@ -53,4 +53,4 @@ def candidates(snap,minimums=None,objective='cost'):
         results.append({'carrier':carrier['name'],'carrier_id':carrier['id'],'allocations':allocations,'purchases':purchases,'procurement_cost_paise':procurement,'transport_cost_paise':carrier['cost_paise'],'total_cost_paise':procurement+carrier['cost_paise'],'arrival_days':arrival,'risk_exposure_basis_point_units':sum(p['quantity']*p['risk_basis_points'] for p in purchases),'solver_status':solver.status_name(status),'verified_feasible':True})
     key={'cost':'total_cost_paise','time':'arrival_days','risk':'risk_exposure_basis_point_units'}[objective]
     results.sort(key=lambda c:(c[key],c['total_cost_paise'],c['arrival_days'],c['carrier_id']))
-    return {'status':'FEASIBLE_CANDIDATE' if results else 'UNRESOLVED' if unresolved else 'INFEASIBLE','objective':objective,'candidates':results,'unresolved_carriers':unresolved,'budget_paise':budget,'scope':'One order, configured carrier quote, exact demand, per-request minimum quantities; risk uses recorded observations and conservative unknown-risk proxy. Analysis only. No external commitment.'}
+    return {'status':'FEASIBLE_CANDIDATE' if results else 'UNRESOLVED' if unresolved else 'INFEASIBLE','objective':objective,'candidates':results,'unresolved_carriers':unresolved,'budget_paise':budget,'scope':'One order, configured carrier quote, exact demand, stored and per-request minimum quantities; risk uses recorded observations and conservative unknown-risk proxy. Analysis only. No external commitment.'}

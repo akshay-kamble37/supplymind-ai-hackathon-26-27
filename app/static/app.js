@@ -217,7 +217,7 @@ async function render(){
  }
  if(page==='business_rules'){
   if(['admin','manager'].includes(org.role))content.append(form([field('product_id','Product','text',{options:opt(await records('products'))}),field('daily_demand','Daily demand','number'),field('replenishment_days','Replenishment days','number'),field('safety_stock','Safety stock','number'),field('penalty_paise_per_unit_day','Penalty per unit/day (paise)','number')],'Save rule',async d=>{await api(path('/business-rules'),d);await render()}));
-  content.append(table(await records('business_rules')));return;
+  content.append(table(await records('business_rules')));const policies=await api(path('/offer-policies'));content.append(node('h2','Supplier minimum order quantities'),table(policies));if(['admin','manager'].includes(org.role))content.append(form([field('offer_id','Supplier quotation','text',{options:policies.map(p=>({value:p.offer_id,label:p.supplier+' · '+p.product}))}),field('minimum_order_units','Minimum order units','number',{min:1,value:1}),field('reason','Policy change reason','text',{maxLength:300})],'Save supplier minimum',async d=>{const id=d.offer_id;delete d.offer_id;await api(path('/offers/'+id+'/minimum-order'),d);await render()}));return;
  }
  if(page==='notifications'){
   if(['admin','manager'].includes(org.role)){

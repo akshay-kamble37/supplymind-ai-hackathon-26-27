@@ -74,7 +74,8 @@ def portfolio(data:PortfolioInput,ctx=Depends(org_context,scope="function"),s=De
             stock_vars.setdefault(st['id'],(available,[]))[1].append(v);variables.append((o['id'],'stock',st['id'],v,0))
         for offer in snap['offers']:
             if not offer['active'] or offer['lead_days']>o['deadline_days']:continue
-            v=model.new_int_var(0,min(demand,offer['capacity']),'p_'+o['id']+'_'+offer['id']);terms.append(v)
+            v=model.new_int_var(0,min(demand,offer['capacity'],(org.budget_paise-org.committed_paise)//offer['price_paise']),'p_'+o['id']+'_'+offer['id']);terms.append(v)
+            used=model.new_bool_var('used_'+o['id']+'_'+offer['id']);model.add(v>=offer.get('minimum_order_units',1)*used);model.add(v<=min(demand,offer['capacity'])*used)
             offer_vars.setdefault(offer['id'],(offer['capacity'],[]))[1].append(v);costs.append(v*offer['price_paise']);variables.append((o['id'],'offer',offer['id'],v,offer['price_paise']))
         model.add(sum(terms)==demand)
     if len(variables)>3000:error(422,'Portfolio exceeds supported problem size')
