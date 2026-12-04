@@ -9,14 +9,22 @@ if test_url:
     parsed = urlsplit(test_url)
     if parsed.scheme not in ('postgresql', 'postgresql+psycopg') or parsed.hostname not in ('localhost', '127.0.0.1') or parsed.path != '/supplymind_test':
         raise RuntimeError('Refusing non-disposable PostgreSQL test target')
-os.environ['DATABASE_URL'] = test_url or 'sqlite:///'+str(Path(TEST_DIR.name)/'tests.db')
+os.environ['DATABASE_URL'] = test_url or 'sqlite:///'+(Path(TEST_DIR.name)/'tests.db').as_posix()
 os.environ['APP_ENV']='test'
+# Tests must never inherit enabled production integrations from a developer shell.
+for key in ('RENDER','ENABLE_LOCAL_MODEL','ENABLE_ACCOUNT_EMAIL','REQUIRE_VERIFIED_EMAIL','ENABLE_EMBEDDED_WORKER','ENABLE_HOSTED_MCP','ENABLE_WORKFLOW_WORKER'):
+    os.environ[key]='false'
 from fastapi.testclient import TestClient
 from app.main import app
 from app.optimizer import optimize
 from app.db import Session, Stock, User, engine
 from sqlalchemy import select, text
 import pytest
+@pytest.fixture(scope='session',autouse=True)
+def close_test_database():
+    yield
+    engine.dispose()
+
 H={'X-SupplyMind-Request':'1'}
 PW='demonstration-password-123'
 def post(c,url,d=None,expected=200):

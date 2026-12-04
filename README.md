@@ -1,67 +1,104 @@
-# SupplyMind AI — local pilot, v0.1.0
+# SupplyMind AI
 
-A database-backed first implementation of the PS-02 SupplyMind AI specification. This release is **not the completed 18-milestone enterprise application**, has no live LLM, and is not approved for public production deployment. It uses fictional demonstration organizations only. No real external purchases, deliveries, or financial commitments are issued.
+Supply-chain planning, operational management and governed internal recovery execution. FastAPI, Next.js, SQLAlchemy, Alembic, LangGraph, CP-SAT, SimPy, optional local model and read-only MCP. The application is under active development. External supplier dispatch, financial transfers and carrier booking are disabled; public production startup remains guarded.
 
-## Start locally (Windows PowerShell)
+## Run on Windows (localhost)
+
+Prerequisites: Git, Python 3.12 (including the `py` launcher), Node.js 22 LTS, and npm. No cloud credentials are required for the default local setup. Install dependencies from their normal registries; use a private workspace.
 
 ```powershell
-cd supplymind-ai
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-local.txt
+git clone https://github.com/gurvekartik6/supplymind-ai-hackathon-26-27.git
+cd supplymind-ai-hackathon-26-27
+powershell -NoProfile -File scripts/setup-local.ps1
+```
+
+Terminal 1, from the repository root:
+
+```powershell
+powershell -NoProfile -File scripts/start-backend.ps1
+```
+
+Terminal 2, from the same root:
+
+```powershell
+powershell -NoProfile -File scripts/start-frontend.ps1
+```
+
+Open http://127.0.0.1:3000/ (Next.js workspace). The built-in FastAPI workspace is at http://127.0.0.1:8000/. API documentation: http://127.0.0.1:8000/docs. Readiness: http://127.0.0.1:8000/api/v1/health/ready. Both interfaces connect to the same local database. Use the same hostname consistently. Stop each server with Ctrl+C. To update an existing clone use `git pull --ff-only origin main` after reviewing local changes, then repeat setup.
+
+If your organization restricts execution of scripts, use the manual commands below or ask your administrator; do not disable system security controls.
+
+## Manual start (PowerShell)
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
+New-Item -ItemType Directory -Force .local | Out-Null
+$env:APP_ENV='development'
+$env:RENDER='false'
+$env:DATABASE_URL='sqlite:///./.local/supplymind.db'
+$env:ENABLE_LOCAL_MODEL='false'
+$env:ENABLE_ACCOUNT_EMAIL='false'
+$env:REQUIRE_VERIFIED_EMAIL='false'
+$env:ENABLE_HOSTED_MCP='false'
+$env:ENABLE_EMBEDDED_WORKER='false'
+.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000/. Linux/macOS: replace `py` with `python3` and the virtualenv executable with `.venv/bin/python`. Do not bind the local pilot to public interfaces. The first startup initializes a local SQLite database; records persist across restarts. For explicit schema installation use `alembic upgrade head` on an empty database before first startup. Keep your database private. Dependencies were tested with the versions installed in the development runtime (Python 3.13); new installation from package registries was blocked by DNS in that runtime.
+In a second terminal:
 
-## Demonstration workflow
+```powershell
+cd frontend
+$env:SUPPLYMIND_BACKEND_URL='http://127.0.0.1:8000'
+npm.cmd install
+npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
+```
 
-1. Register a local administrator account with a unique fictional email and a password of at least 12 characters. No Auth0 or Google credentials are required. Emails are not verified in this pilot. Never reuse a real account password.
-2. Create a demo organization. Keep its initial budget at ₹30,00,000 for the provided laptop example.
-3. On Control tower, load the laptop disruption example. This creates 1 product, 1 warehouse, 3 suppliers and offers, 1 order and a disruption; it is intentionally much smaller than the requested full dataset.
-4. Open Team invitations, create a finance reviewer invitation using a different fictional email. Copy the token privately. In a separate browser profile, register the matching email and accept the invitation via the workspace form.
-5. As administrator, open Recovery & approvals and calculate the recovery proposal. Stock = 120 units; demand = 200 units; shortage = 80. Supplier B has a qualifying 2-day lead time and 100-unit capacity, so the procurement cost is ₹26,80,000 under the model's assumptions. Supplier B is not hardcoded; costs, lead times, quantities and capacity are editable.
-6. As finance reviewer, approve the proposal. Switch back to administrator, refresh the recovery view, and execute. The app stores reservations, purchase records, a planned shipment, budget commitments, status changes and audit evidence in a single database transaction. Verify persisted records. Execution replay does not duplicate purchases.
-7. Use the tool console to execute eleven read-only business tools against the order. Results and trace IDs are recorded in the audit log. These tools have explicit selection, not autonomous AI routing.
-8. Use What-if analysis before or after planning to compare changes in demand, deadlines or budget. The scenario calculation does not modify inventory or orders. It is not a discrete-event digital twin.
+Linux/macOS: use Python 3.12's `python3.12 -m venv .venv`, `.venv/bin/python`, `mkdir -p .local`, shell `export` for the same environment settings, and `npm` instead of `npm.cmd`. Keep both servers on loopback.
 
-## Tests
+## Local database and integrations
 
-Install `pytest==9.0.2` and `httpx==0.28.1` in the local virtualenv and run:
+The default database is `.local/supplymind.db`, a persistent SQLite file. The launcher migrates it without deleting records. Back up before updating existing databases. Do not use the hosted Neon connection for local testing. For PostgreSQL features, create a dedicated local PostgreSQL database named `supplymind_local` with pgvector available and set `SUPPLYMIND_LOCAL_DATABASE_URL` privately in your terminal. Then run `scripts/start-backend.ps1 -UseLocalPostgres` (using PowerShell). Add `-EnableWorker` only with this local PostgreSQL configuration. `-EnableMcp` enables the scoped read-only endpoint. See [MCP guide](docs/MCP.md).
 
-```bash
-python -m pytest -q
+The default agent routing is deterministic. For an already running compatible local inference service, set `LOCAL_MODEL_URL` (loopback only), `LOCAL_CHAT_MODEL`, and optionally `LOCAL_EMBEDDING_MODEL` (768 dimensions), then start the backend with `-EnableLocalModel`. Semantic indexing/retrieval requires PostgreSQL and pgvector. Actual inference availability is not guaranteed by these settings. SMTP is disabled by the local launcher; use only authorized, securely configured test email delivery when explicitly testing the separate integration.
+
+## First-time business workflow
+
+Register an account with an email reserved for your local test and a unique password of at least 12 characters. Create an organization, set its approved internal budget, then enter product catalog, warehouses, stock, suppliers, quotations, customers and customer orders. Add a transport provider for integrated planning. Invite a second account with Finance permissions, using a separate browser profile. Run Planning, request approval, approve with the second account, execute with the original authorized account and verify the resulting records. No sample data is automatically inserted; fixture APIs exist only for local automated testing.
+
+## Test safely
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
 node --check app/static/app.js
 ```
 
-The tests use a fresh, isolated SQLite file; no external service is contacted. Eleven tests passed in the authoring environment. `tests/browser_smoke.py` is a separate optional Playwright/Chromium test. The attempt in the authoring environment was blocked by browser administrator policy at navigation, not passed. PostgreSQL and cloud deployment tests were not run.
+The test suite creates disposable SQLite data by default and disables inherited optional integrations. The PostgreSQL CI job uses a separate disposable local `supplymind_test` database. For the optional browser suite use the following from the root, with both application ports 8765 and 8766 free:
 
-## Authentication design and limitations
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+Push-Location frontend
+$env:SUPPLYMIND_BACKEND_URL='http://127.0.0.1:8765'
+npm.cmd run build
+Pop-Location
+.\.venv\Scripts\python.exe tests/browser_smoke.py
+```
 
-Auth0 was intentionally removed. Passwords are Argon2-hashed, random session tokens are hashed in storage, cookies are HttpOnly/SameSite=Strict, sessions expire, request protection headers are enforced, staff tokens expire and are single-use, and the backend checks organization membership and permissions. There is no hardcoded login. Email verification, password reset, distributed rate limiting, account recovery, Google OAuth, complete permission matrix, and hardened HTTPS deployment remain unimplemented. **Production startup is intentionally disabled** until these and PostgreSQL security/integration gates are completed. This is not a security certification.
+The browser suite starts its own servers and uses disposable data. Rebuild the frontend for port 8000 before using `npm run start` for manual local use, or use the development launcher. Never run migration downgrade commands against your business database.
 
-## Optimization scope
+## Troubleshooting
 
-Exact integer single-SKU linear unit-cost allocation, subject to unreserved inventory, eligible supplier capacity, the stated lead-time deadline and remaining budget. Under the documented simplified assumptions, sorting by unit cost is exact. No independent transportation legs, multi-product objective, fixed charges, minimum order quantities, or warehouse capacity constraints are modeled. Purchase records are internal demo records, not transmitted purchase orders. Planned shipments are not fulfilled deliveries. `OPTIMAL` refers only to this limited mathematical model. OR-Tools and SimPy were not available locally.
+- Missing modules: rerun setup using Python 3.12 and the full requirements.
+- Frontend cannot reach API: check the readiness URL and the backend terminal. The local frontend must target port 8000.
+- Port already used: stop the conflicting local process or use matched backend/frontend port settings.
+- Sign-in issues: use one hostname, and local mode with local SQLite; do not reuse cloud cookies or accounts.
+- Migration failure: save the database and error; do not reset or delete it.
+- Model unavailable: confirm the local inference service and model names; the deterministic fallback is clearly identified.
 
-## Layout and infrastructure
+## Project scope and release gates
 
-- `app/main.py`: FastAPI API, authentication, tenant checks, transactional business workflow.
-- `app/db.py`: SQLAlchemy data models and connection configuration.
-- `app/optimizer.py`: deterministic allocation solver.
-- `app/tools.py`: read-only typed-input tool registry and handlers.
-- `app/static/`: responsive same-origin browser interface.
-- `migrations/`: explicit Alembic initial migration.
-- `tests/`: API tests and optional browser smoke script.
-- `docs/original-requirements.md`: original specification (including superseded Auth0 references).
-- `docs/PROGRESS.md`: milestone tracker and remaining blockers.
-- `.github/workflows/ci.yml`, `Dockerfile`: starter configurations; cloud/container build not verified.
+[Architecture](docs/ARCHITECTURE.md) · [Original requirements](docs/original-requirements.md) · [Tool audit](docs/TOOL_AUDIT.md) · [Implementation progress](docs/PROGRESS.md) · [Local review checklist](docs/LOCAL_REVIEW.md)
 
-The original Next.js, Neon PostgreSQL, LangGraph, Gemini, Redis, Langfuse, FastMCP, OR-Tools, SimPy and 23-locale stack remains the target. This offline implementation uses a same-origin HTML/CSS/JavaScript UI and SQLite for local tests rather than pretending unavailable dependencies have been integrated. PostgreSQL connection support is configured through SQLAlchemy but not verified, and tenant isolation is application enforced, not database RLS. No external keys are included.
-
-## Current architecture and integration references
-
-- [Architecture and operating guide](docs/ARCHITECTURE.md)
-- [Mandatory tool audit](docs/TOOL_AUDIT.md)
-- [Native MCP integration](docs/MCP.md)
-
-The application remains an internally governed, security-review-pending workspace. No external financial execution is enabled. A green build does not certify full production readiness.
+The implementation includes governed purchase/receipt/cancellation workflows, single-order integrated procurement and transport optimization, digital twin snapshots, scoped tools and worker checkpointing. Full multilingual coverage, live model and embedding runtime, multi-order transport execution, verified email delivery, continuous worker operation and production security clearance are not established. CI success does not certify every workflow or production readiness.

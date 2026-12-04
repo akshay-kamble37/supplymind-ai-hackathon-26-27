@@ -1,5 +1,6 @@
 import type {NextConfig} from 'next';
-const backend=process.env.SUPPLYMIND_BACKEND_URL ?? 'https://supplymind-ai-hackathon-26-27.onrender.com';
+// Local builds must never silently connect to a deployed business database.
+const backend=process.env.SUPPLYMIND_BACKEND_URL ?? (process.env.VERCEL==='1'?'https://supplymind-ai-hackathon-26-27.onrender.com':'http://127.0.0.1:8000');
 const url=new URL(backend);
 if(url.protocol!=='https:' && !(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('Backend HTTPS required');
 if(url.username||url.password||url.search||url.hash||url.pathname!=='/')throw new Error('Invalid backend origin');

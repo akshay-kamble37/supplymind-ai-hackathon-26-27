@@ -108,13 +108,13 @@ def browser_flow(browser,url,tag):
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
-        env={**os.environ,'APP_ENV':'test','DATABASE_URL':'sqlite:///'+str(Path(tmp)/'ui.db'),'SUPPLYMIND_BACKEND_URL':BACKEND,'RENDER':'false'}
-        with open(Path(tmp)/'backend.log','w+') as backlog,open(Path(tmp)/'frontend.log','w+') as frontlog:
+        env={**os.environ,'APP_ENV':'test','DATABASE_URL':'sqlite:///'+(Path(tmp)/'ui.db').as_posix(),'SUPPLYMIND_BACKEND_URL':BACKEND,'RENDER':'false','ENABLE_LOCAL_MODEL':'false','ENABLE_ACCOUNT_EMAIL':'false','REQUIRE_VERIFIED_EMAIL':'false','ENABLE_EMBEDDED_WORKER':'false','ENABLE_HOSTED_MCP':'false','ENABLE_WORKFLOW_WORKER':'false','PYTHONUTF8':'1'}
+        with open(Path(tmp)/'backend.log','w+',encoding='utf-8',errors='replace') as backlog,open(Path(tmp)/'frontend.log','w+',encoding='utf-8',errors='replace') as frontlog:
             backend=subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8765'],cwd=ROOT,env=env,stdout=backlog,stderr=backlog)
             frontend=None
             try:
                 ready(BACKEND+'/api/v1/health/ready',backend)
-                frontend=subprocess.Popen(['npm','run','start','--','--hostname','127.0.0.1','--port','8766'],cwd=ROOT/'frontend',env=env,stdout=frontlog,stderr=frontlog)
+                frontend=subprocess.Popen(['node','node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','8766'],cwd=ROOT/'frontend',env=env,stdout=frontlog,stderr=frontlog)
                 ready(FRONTEND,frontend)
                 with sync_playwright() as p:
                     browser=p.chromium.launch()

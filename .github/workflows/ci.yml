@@ -1,4 +1,4 @@
-name: SupplyMind pilot CI
+name: SupplyMind CI
 on: [push, pull_request]
 permissions:
   contents: read
@@ -81,3 +81,42 @@ jobs:
       - run: npm install --no-audit --no-fund && npm run build
         working-directory: frontend
       - run: python tests/browser_smoke.py
+
+  windows-local:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install complete local dependencies
+        shell: powershell
+        run: ./scripts/setup-local.ps1
+      - name: Verify local backend migrations and readiness
+        shell: powershell
+        run: |
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile','-File','scripts/start-backend.ps1' -PassThru -RedirectStandardOutput backend-local.log -RedirectStandardError backend-local-error.log
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 60; $i++) {
+              if ($p.HasExited) { break }
+              try {
+                $r = Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/health/ready' -TimeoutSec 2
+                if ($r.status -eq 'ready' -and $r.database -eq 'sqlite') { $ready = $true; break }
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $ready) { Get-Content backend-local-error.log; throw 'Local readiness failed' }
+          } finally { if (-not $p.HasExited) { taskkill /PID $p.Id /T /F | Out-Null } }
+      - name: Verify Windows regression suite
+        shell: powershell
+        run: ./.venv/Scripts/python.exe -m pytest -q
+      - name: Verify local frontend build
+        shell: powershell
+        working-directory: frontend
+        run: npm.cmd run build
