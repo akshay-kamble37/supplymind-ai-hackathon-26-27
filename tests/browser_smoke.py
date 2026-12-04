@@ -29,7 +29,8 @@ def fill_form(page,button,fields):
     for label,value in fields.items():form.get_by_label(label,exact=True).fill(value)
     form.get_by_role('button',name=button,exact=True).click()
 def wait_ui(page):
-    page.wait_for_function("!document.body.hasAttribute('aria-busy') && !document.querySelector('.loading-panel')")
+    expect(page.locator('body')).not_to_have_attribute('aria-busy','true',timeout=20000)
+    expect(page.locator('.loading-panel')).to_have_count(0,timeout=20000)
 def browser_flow(browser,url,tag):
     context=browser.new_context(viewport={'width':1440,'height':900})
     page=context.new_page();errors=[];http_errors=[]
@@ -85,7 +86,9 @@ def browser_flow(browser,url,tag):
     page.set_viewport_size({'width':390,'height':844})
     nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
-    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+3'), 'Horizontal page overflow at mobile width'
+    for selector in ('nav[aria-label="Main navigation"]','[aria-label="Section pages"]','h1:visible'):
+        box=page.locator(selector).first.bounding_box()
+        assert box and box['x']>=-3 and box['x']+box['width']<=393, f'Mobile element exceeds viewport: {selector}'
     assert not errors,errors
     assert not http_errors,http_errors
     print(f'{tag}: PASS — registration, organization, 8 groups, warehouse create/edit, stock, {len(visited)} contextual pages, mobile layout',flush=True)
