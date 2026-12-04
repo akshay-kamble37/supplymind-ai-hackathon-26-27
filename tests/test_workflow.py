@@ -776,3 +776,18 @@ def test_expanded_business_tool_evidence(setup):
     assert impact['recovery_procurement_cost_paise']==268000000
     assert impact['one_day_shortage_penalty_scenario_paise'] is None
     assert invoke('validate_constraints')['checks']=={'demand_fulfilled':True,'within_budget':True,'deadline_met':True}
+
+
+def test_recovery_comparison_and_traceable_delegation(setup,monkeypatch):
+    monkeypatch.setenv('ENABLE_LOCAL_MODEL','false')
+    a,f,o,root,order=setup
+    r=post(a,root+'/copilot',{'order_id':order,'message':'Compare recovery alternatives','workflow':'recovery'})
+    assert r['status']=='COMPLETED'
+    result=r['result']
+    assert result['knowledge_retrieved_before_selection'] is True
+    assert 'rank_recovery_plans' in result['selected_tools']
+    assert 'validate_constraints' in result['selected_tools']
+    traces={e['trace_id'] for e in result['events']}
+    assert all(d['source_trace_id'] in traces for d in result['delegation_decisions'])
+    assert get(a,root+'/dashboard')['committed_paise']==0
+    assert post(a,root+'/agent-runs/'+r['id']+'/request-approval')['status']=='AWAITING_APPROVAL'
