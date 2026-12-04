@@ -8,6 +8,7 @@ from .main import app,P,db,org_context,guard,lock_org,owned,output,audit,error,S
 from .intelligence import request_approval,simulation,SimulationInput
 from .operations import decide,propose,OperationInput,Procurement,ROLES_BY_KIND
 from .notifications import send,NotificationInput
+from .lifecycle import reserve,release,quote,cancel,ReserveInput,ReservationRef,QuoteInput,WAREHOUSE_ROLES
 
 class RunRef(Schema):
     run_id:str=Field(min_length=1,max_length=36)
@@ -45,11 +46,15 @@ ACTIONS={
  'verify_execution':(PlanRef,None,'Read and compare persisted recovery transaction evidence',lambda d,c,s:verification(d.plan_id,c,s)),
  'transfer_inventory':(OperationRef,ROLES_BY_KIND['TRANSFER'],'Execute an approved transfer operation',lambda d,c,s:approved_operation(d,c,s,'TRANSFER')),
  'receive_inventory':(OperationRef,ROLES_BY_KIND['RECEIPT'],'Execute an approved goods receipt',lambda d,c,s:approved_operation(d,c,s,'RECEIPT')),
- 'create_internal_purchase_request':(PurchaseDraft,PLAN,'Persist an internal procurement draft awaiting approval',draft_purchase),
+ 'create_purchase_order':(PurchaseDraft,PLAN,'Persist an internal procurement draft awaiting approval',draft_purchase),
  'submit_purchase_order':(OperationRef,PLAN,'Execute an approved internal procurement commitment; no external order is sent',lambda d,c,s:approved_operation(d,c,s,'PROCUREMENT_DRAFT')),
  'update_shipment_status':(OperationRef,ROLES_BY_KIND['SHIPMENT_STATUS'],'Apply an approved recorded shipment status transition',lambda d,c,s:approved_operation(d,c,s,'SHIPMENT_STATUS')),
  'create_simulation':(SimulationInput,None,'Persist a new isolated scenario simulation',lambda d,c,s:simulation(d,c,s)),
  'create_disruption_ticket':(Incident,PLAN,'Create an internal incident or reuse an existing open incident',incident),
+ 'reserve_inventory':(ReserveInput,WAREHOUSE_ROLES,'Create an audited internal stock reservation',lambda d,c,s:reserve(d,c,s)),
+ 'release_inventory':(ReservationRef,WAREHOUSE_ROLES,'Release an active manual reservation',lambda d,c,s:release(d.reservation_id,c,s)),
+ 'cancel_purchase_order':(OperationRef,PLAN,'Cancel an eligible unexecuted internal procurement draft',lambda d,c,s:cancel(d.operation_id,c,s)),
+ 'request_supplier_quotation':(QuoteInput,PLAN,'Persist an internal quotation request; no external dispatch',lambda d,c,s:quote(d,c,s)),
  'send_notification':(NotificationInput,{'admin','manager'},'Deliver an in-app notification to an authorized organization member',lambda d,c,s:send(d,c,s))
 }
 class Invocation(Schema):

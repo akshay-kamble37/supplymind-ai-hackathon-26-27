@@ -84,3 +84,6 @@ Added ten typed explicitly invoked tools using existing business service functio
 
 ## In-app notification workflow
 Added persisted recipient-scoped notifications, team member selection for admin/manager, mark-as-read, idempotent request keys, automatic approval-request and decision notifications for recovery plans and operational requests. Added send_notification action gateway entry (in-app delivery only). Migration 0007 is additive; no hosted database schema or deployment claimed verified. 28 read-only tools + 11 action gateway entries = 39 registered callable entries with scope limitations; exact 50 mandatory tools not complete. Full testing deferred.
+
+## Lifecycle implementation
+Added manual reservation/release ledger, internal quotation request records, cancellation of unexecuted purchase drafts, product-specific reorder and penalty rules, typed action registrations and UI. Manual reservations must be released before recovery planning to avoid double allocation. No real supplier dispatch or financial transaction. Migration 0008 additive; runtime not yet verified.

@@ -211,3 +211,33 @@ class Notification(ID,OrgID,Base):
     created_at:Mapped[int]=mapped_column(default=now)
     read_at:Mapped[int|None]=mapped_column(nullable=True)
     __table_args__=(UniqueConstraint('org_id','recipient_id','request_key'),)
+
+class ManualReservation(ID,OrgID,Base):
+    __tablename__='manual_reservations'
+    stock_id:Mapped[str]=mapped_column(ForeignKey('inventory.id'))
+    order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+    quantity:Mapped[int]
+    status:Mapped[str]=mapped_column(String(30))
+    creator_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    request_key:Mapped[str]=mapped_column(String(80))
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('org_id','request_key'),CheckConstraint('quantity > 0'))
+class QuoteRequest(ID,OrgID,Base):
+    __tablename__='quote_requests'
+    supplier_id:Mapped[str]=mapped_column(ForeignKey('suppliers.id'))
+    product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
+    quantity:Mapped[int]
+    deadline_days:Mapped[int]
+    status:Mapped[str]=mapped_column(String(30))
+    creator_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    request_key:Mapped[str]=mapped_column(String(80))
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('org_id','request_key'),CheckConstraint('quantity > 0 AND deadline_days > 0'))
+class BusinessRule(ID,OrgID,Base):
+    __tablename__='business_rules'
+    product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
+    daily_demand:Mapped[int]
+    replenishment_days:Mapped[int]
+    safety_stock:Mapped[int]
+    penalty_paise_per_unit_day:Mapped[int]=mapped_column(BigInteger)
+    __table_args__=(UniqueConstraint('org_id','product_id'),CheckConstraint('daily_demand >= 0 AND replenishment_days >= 0 AND safety_stock >= 0 AND penalty_paise_per_unit_day >= 0'))

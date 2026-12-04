@@ -120,7 +120,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0007_notifications': error(503,'Database schema upgrade required')
+  if revision!='0008_lifecycle': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
@@ -242,6 +242,7 @@ def simulate(data:ScenarioInput,ctx=Depends(org_context,scope="function"),s=Depe
 def plan(data:PlanInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); snap=snapshot(s,oid,data.order_id)
  if snap['order']['status']!='OPEN': error(409,'Order already planned')
+ if s.scalar(select(ManualReservation.id).where(ManualReservation.org_id==oid,ManualReservation.order_id==data.order_id,ManualReservation.status=='ACTIVE').limit(1)): error(409,'Release manual reservations for this order before generating a recovery plan')
  result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']})
  if p.status=='AWAITING_APPROVAL': approval_requested(s,oid,ctx[0].id,p.id,'recovery plan')
  return output(p)
@@ -312,10 +313,13 @@ def tool_snapshot(s,oid,order_id):
  snap['disruptions']=[output(x) for x in rows(s,Disruption,oid) if x.order_id==order_id]
  snap['simulations']=[output(x) for x in rows(s,SimulationRecord,oid) if x.order_id==order_id][-20:]
  snap['demo']=s.get(Organization,oid).demo
+ rule=s.scalar(select(BusinessRule).where(BusinessRule.org_id==oid,BusinessRule.product_id==snap['order']['product_id']))
+ snap['business_rule']=output(rule) if rule else None
  return snap
 from . import intelligence
 
 from . import knowledge
 
 from . import notifications
+from . import lifecycle
 from . import action_gateway
