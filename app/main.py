@@ -26,7 +26,7 @@ if PROD: raise RuntimeError('Pilot release: production disabled until identity v
 async def lifespan(app):
  if not HOSTED and not PROD: Base.metadata.create_all(engine)
  yield
-app=FastAPI(title='SupplyMind AI — local pilot',version='0.1.0',lifespan=lifespan)
+app=FastAPI(title='SupplyMind AI',version='0.1.0',lifespan=lifespan)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 @app.api_route('/',methods=['GET','HEAD'],include_in_schema=False)
@@ -214,6 +214,7 @@ def order(data:OrderInput,ctx=Depends(org_context,scope="function"),s=Depends(db
  return create(s,ctx,Order,values,'order.created')
 @app.post(P+'/demo-seed')
 def seed(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ if HOSTED: error(404,'Not available in hosted workspaces')
  guard(ctx,{'admin'}); oid=ctx[1].org_id; o=lock_org(s,oid)
  if not o.demo or rows(s,Product,oid): error(409,'Seed requires empty demonstration organization')
  p=Product(org_id=oid,name='Laptop',sku='LAP-001'); w=Warehouse(org_id=oid,name='Pune warehouse'); s.add_all([p,w]); s.flush(); s.add(Stock(org_id=oid,product_id=p.id,warehouse_id=w.id,quantity=120))
@@ -230,7 +231,17 @@ def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scop
  return [output(x) for x in rows(s,MODELS[kind],ctx[1].org_id)]
 @app.get(P+'/dashboard')
 def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
- oid=ctx[1].org_id; o=s.get(Organization,oid); return {'organization':o.name,'demo':o.demo,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise,'counts':{k:s.scalar(select(func.count()).select_from(v).where(v.org_id==oid)) for k,v in MODELS.items() if k!='audit'}}
+ oid=ctx[1].org_id; o=s.get(Organization,oid)
+ def count(model,*conditions):
+  return s.scalar(select(func.count()).select_from(model).where(model.org_id==oid,*conditions))
+ metrics={'open_orders':count(Order,Order.status=='OPEN'),
+          'available_units':s.scalar(select(func.coalesce(func.sum(Stock.quantity-Stock.reserved),0)).where(Stock.org_id==oid)),
+          'open_disruptions':count(Disruption,Disruption.status.in_(['OPEN','RECOVERY_PLANNED'])),
+          'pending_approvals':count(Plan,Plan.status=='AWAITING_APPROVAL')+count(BusinessOperation,BusinessOperation.status=='AWAITING_APPROVAL'),
+          'active_shipments':count(Shipment,Shipment.status.in_(['PLANNED','IN_TRANSIT','DELAYED'])),
+          'available_budget_paise':o.budget_paise-o.committed_paise}
+ orders=s.scalars(select(Order).where(Order.org_id==oid,Order.status=='OPEN').order_by(Order.deadline_days,Order.id).limit(5)).all()
+ return {'organization':o.name,'demo':o.demo,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise,'metrics':metrics,'orders_to_review':[{'id':row.id,'customer':row.customer,'quantity':row.quantity,'deadline_days':row.deadline_days,'status':row.status} for row in orders],'counts':{k:count(v) for k,v in MODELS.items() if k!='audit'}}
 def snapshot(s,oid,order_id):
  o=s.get(Organization,oid); order=owned(s,Order,order_id,oid)
  stocks=[output(x) for x in rows(s,Stock,oid) if x.product_id==order.product_id]

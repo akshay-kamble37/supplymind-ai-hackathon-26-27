@@ -3,9 +3,10 @@ import random
 from fastapi import Depends
 from sqlalchemy import select
 from .db import *
-from .main import app,P,db,org_context,guard,lock_org,audit,error
+from .main import app,P,db,org_context,guard,lock_org,audit,error,HOSTED
 @app.post(P+'/demo-seed/extended',status_code=201)
 def extended(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    if HOSTED: error(404,'Not available in hosted workspaces')
     guard(ctx,{'admin'});oid=ctx[1].org_id;org=lock_org(s,oid)
     if not org.demo: error(403,'Demo organizations only')
     if s.scalar(select(Product.id).where(Product.org_id==oid,Product.sku=='SYN-001')): error(409,'Extended dataset already loaded')
