@@ -183,12 +183,16 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
 @app.post(P+'/disruptions/detect')
 def detect(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); created=[]
-    for order in s.scalars(select(Order).where(Order.org_id==oid,Order.status=='OPEN')):
-        stocks=s.scalars(select(Stock).where(Stock.org_id==oid,Stock.product_id==order.product_id)).all()
-        if sum(x.quantity-x.reserved for x in stocks)>=order.quantity: continue
-        old=s.scalar(select(Disruption).where(Disruption.org_id==oid,Disruption.order_id==order.id,Disruption.kind=='INVENTORY_SHORTAGE',Disruption.status=='OPEN').limit(1))
-        if not old:
-            d=Disruption(org_id=oid,order_id=order.id,kind='INVENTORY_SHORTAGE');s.add(d);s.flush();created.append(d.id)
+    from sqlalchemy import func
+    available=select(Stock.product_id,func.sum(Stock.quantity-Stock.reserved).label('units')).where(Stock.org_id==oid).group_by(Stock.product_id).subquery()
+    shortage_ids=s.scalars(select(Order.id).outerjoin(available,available.c.product_id==Order.product_id).where(Order.org_id==oid,Order.status=='OPEN',func.coalesce(available.c.units,0)<Order.quantity)).all()
+    delayed_ids=s.scalars(select(Shipment.order_id).where(Shipment.org_id==oid,Shipment.status=='DELAYED').distinct()).all()
+    active={(d.order_id,d.kind) for d in s.scalars(select(Disruption).where(Disruption.org_id==oid,Disruption.status.in_(['OPEN','RECOVERY_PLANNED'])))}
+    for kind,ids in [('INVENTORY_SHORTAGE',shortage_ids),('TRANSPORT_DELAY',delayed_ids)]:
+        for order_id in ids:
+            if (order_id,kind) in active:continue
+            d=Disruption(org_id=oid,order_id=order_id,kind=kind);s.add(d);s.flush();created.append(d.id)
+            active.add((order_id,kind))
     audit(s,ctx,'disruption.detected',{'ids':created});return {'created':created}
 MODELS.update({'operations':BusinessOperation,'stock_movements':StockMovement,'transport-providers':TransportProvider,'shipment_events':ShipmentEvent,'simulation_records':SimulationRecord,'purchase_receipts':PurchaseReceipt})
 

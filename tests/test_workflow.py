@@ -542,3 +542,31 @@ def test_hosted_database_transport_preserves_certificate_verification(monkeypatc
     assert connect_options('sqlite:///:memory:',False)=={'check_same_thread':False}
     with pytest.raises(RuntimeError,match='requires PostgreSQL'):
         connect_options('sqlite:///:memory:',True)
+
+def test_disruption_triage_and_resolution(setup):
+    a,f,o,root,order=setup
+    detected=post(a,root+'/disruptions/detect')['created']
+    assert detected
+    did=detected[0];url=root+'/disruptions/'+did+'/decision'
+    actor=get(a,'/auth/me')['id']
+    post(o,url,{'action':'assign','assignee_id':actor,'reason':'Review shortage'},404)
+    post(f,url,{'action':'assign','assignee_id':actor,'reason':'Review shortage'},403)
+    post(a,url,{'action':'assign','assignee_id':actor,'reason':'Review shortage'})
+    assert post(a,url,{'action':'escalate','reason':'Capacity review required'})['decision']['escalated']
+    assert next(d for d in get(a,root+'/disruption-register') if d['id']==did)['decision']['revision']==2
+    post(a,url,{'action':'resolve','reason':'Not yet reconciled'},409)
+    assert post(a,root+'/disruptions/detect')['created']==[]
+    p=post(a,root+'/plans',{'order_id':order})
+    post(f,root+'/plans/'+p['id']+'/approve');post(a,root+'/plans/'+p['id']+'/execute')
+    assert next(d for d in get(a,root+'/disruption-register') if d['id']==did)['status']=='RECOVERY_PLANNED'
+
+def test_queue_beyond_first_hundred_orders(setup):
+    from app.db import Order
+    a,f,o,root,order=setup
+    oid=root.split('/')[-1]
+    with Session.begin() as s:
+        source=s.get(Order,order)
+        for i in range(101):
+            s.add(Order(org_id=oid,customer=source.customer,customer_id=source.customer_id,product_id=source.product_id,quantity=1,deadline_days=3,id=f'00000000-0000-0000-0000-{i:012d}'))
+    queued=post(a,root+'/workflow-jobs/enqueue')['queued']
+    assert len(queued)==1

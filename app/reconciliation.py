@@ -47,6 +47,6 @@ def consume_delivery(s,oid,shipment,operation_id,ledger):
         stock.quantity-=q;stock.reserved-=q
         s.add(StockMovement(org_id=oid,operation_id=operation_id,stock_id=stock.id,delta=-q))
     order=owned(s,Order,shipment.order_id,oid);order.status='DELIVERED'
-    for d in s.scalars(select(Disruption).where(Disruption.org_id==oid,Disruption.order_id==order.id,Disruption.status=='RECOVERY_PLANNED')):
+    for d in s.scalars(select(Disruption).where(Disruption.org_id==oid,Disruption.order_id==order.id,Disruption.status.in_(['OPEN','RECOVERY_PLANNED']))):
         d.status='RESOLVED'
     return {'fulfilled_units':sum(r['required'] for r in ledger),'order_id':order.id}

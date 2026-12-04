@@ -309,7 +309,20 @@ async function render(){
   if(['admin','manager','logistics'].includes(org.role))content.append(form([field('name','Name'),field('capacity','Capacity','number',{min:1}),field('cost','Cost ₹','number',{step:.01}),field('lead_days','Lead days','number')],'Add transport provider',async d=>{d.cost_paise=Math.round(d.cost*100);delete d.cost;await api(path('/transport-providers'),d);await render()}));
   content.append(table(await records('transport-providers')));return;
  }
- if(page==='disruptions'&&['admin','manager','procurement'].includes(org.role))content.append(button('Detect shortages',async()=>{await api(path('/disruptions/detect'),{});await render()}));
+ if(page==='disruptions'){
+  const manage=['admin','manager'].includes(org.role),triage=manage||['procurement','warehouse','logistics'].includes(org.role);
+  if(['admin','manager','procurement'].includes(org.role))content.append(button('Detect disruptions',async()=>{await api(path('/disruptions/detect'),{});await render()}));
+  const incidents=await api(path('/disruption-register')),members=manage?await api(path('/team-members')):[];
+  for(const d of incidents){const c=node('section',undefined,'setup-card');c.append(node('h2',pretty(d.kind.toLowerCase())+' · '+d.customer),node('p',pretty(d.status.toLowerCase())+' · '+(d.assignee??'Unassigned')+(d.decision.escalated?' · Escalated':''),'note'));
+   if(d.decision.reason)c.append(node('p',d.decision.reason));if(d.decision.resolution_basis)c.append(node('p','Resolution basis: '+pretty(d.decision.resolution_basis.toLowerCase())));
+   const submit=action=>async data=>{await api(path('/disruptions/'+d.id+'/decision'),{action,...data});await render()};
+   if(d.status!=='RESOLVED'){
+    if(manage)c.append(form([field('assignee_id','Assigned member','text',{options:members.filter(m=>['admin','manager','procurement','warehouse','logistics'].includes(m.role)).map(m=>({value:m.user_id,label:(m.name??m.email??m.user_id)+' · '+m.role}))}),field('reason','Assignment reason','text',{maxLength:500})],'Assign incident',submit('assign')));
+    if(triage&&!d.decision.escalated&&(manage||d.decision.assignee_id===me.id))c.append(form([field('reason','Escalation reason','text',{maxLength:500})],'Escalate incident',submit('escalate')));
+    if(manage)c.append(form([field('reason','Resolution evidence or reference','text',{maxLength:500})],'Resolve incident',submit('resolve')));
+   }content.append(c)
+  }if(!incidents.length)content.append(node('p','No disruptions recorded.','empty-state'));return;
+ }
  if(page==='customers'){
   const editable=['admin','manager','procurement'].includes(org.role);
   if(editable)content.append(form([field('name','Customer name'),field('code','Customer code')],'Create customer',async d=>{await api(path('/customers'),d);await render()}));

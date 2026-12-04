@@ -40,7 +40,7 @@ def draft_purchase(data,ctx,s):
 
 def incident(data,ctx,s):
     guard(ctx,PLAN);oid=ctx[1].org_id;lock_org(s,oid);owned(s,Order,data.order_id,oid)
-    previous=s.scalar(select(Disruption).where(Disruption.org_id==oid,Disruption.order_id==data.order_id,Disruption.kind==data.kind,Disruption.status=='OPEN').limit(1))
+    previous=s.scalar(select(Disruption).where(Disruption.org_id==oid,Disruption.order_id==data.order_id,Disruption.kind==data.kind,Disruption.status.in_(['OPEN','RECOVERY_PLANNED'])).limit(1))
     if previous: return output(previous)
     item=Disruption(org_id=oid,order_id=data.order_id,kind=data.kind,status='OPEN')
     s.add(item);s.flush();audit(s,ctx,'disruption.ticket_created',{'id':item.id});return output(item)

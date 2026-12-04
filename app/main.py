@@ -307,11 +307,10 @@ def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="func
  return {'organization':o.name,'demo':o.demo,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise,'metrics':metrics,'orders_to_review':[{'id':row.id,'customer':row.customer,'quantity':row.quantity,'deadline_days':row.deadline_days,'status':row.status} for row in orders],'counts':{k:count(v) for k,v in MODELS.items() if k!='audit'}}
 def snapshot(s,oid,order_id):
  o=s.get(Organization,oid); order=owned(s,Order,order_id,oid)
- stocks=[output(x) for x in rows(s,Stock,oid) if x.product_id==order.product_id]
+ stocks=[output(x) for x in s.scalars(select(Stock).where(Stock.org_id==oid,Stock.product_id==order.product_id).order_by(Stock.id))]
  offers=[]
- for offer in rows(s,Offer,oid):
-  if offer.product_id==order.product_id:
-   sup=owned(s,Supplier,offer.supplier_id,oid); offers.append({**output(offer),'active':sup.active,'supplier':sup.name})
+ for offer,sup in s.execute(select(Offer,Supplier).join(Supplier,(Supplier.id==Offer.supplier_id)&(Supplier.org_id==oid)).where(Offer.org_id==oid,Offer.product_id==order.product_id).order_by(Offer.id)):
+  offers.append({**output(offer),'active':sup.active,'supplier':sup.name})
  return {'order':output(order),'stock':stocks,'offers':offers,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise}
 def fingerprint(data): return digest(json.dumps(data,sort_keys=True,separators=(',',':')))
 @app.post(P+'/simulations')
@@ -395,7 +394,7 @@ def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
   from .integrated_execution import schedule
   schedule(s,p,shipment)
  for d in rows(s,Disruption,oid):
-  if d.order_id==order.id: d.status='RECOVERY_PLANNED'
+  if d.order_id==order.id and d.status=='OPEN': d.status='RECOVERY_PLANNED'
  s.flush(); evidence=verify(s,p)
  if not evidence['verified']: error(500,'Execution verification failed; rolled back')
  p.status='VERIFIED'; audit(s,ctx,'plan.verified',{'id':p.id,**evidence}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); sync_agent_plan(s,p); return {'plan':output(p),'verification':evidence,'replayed':False}
@@ -456,4 +455,4 @@ from . import memory
 
 from . import mcp_credentials
 
-from . import monitoring
+from . import monitoring,incidents

@@ -16,11 +16,14 @@ def enqueue(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functi
     guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid)
     if not org.demo: error(403,'Demo organizations only')
     items=[]
-    orders=s.scalars(select(Order).where(Order.org_id==oid,Order.status=='OPEN').order_by(Order.id).limit(100)).all()
+    from sqlalchemy import func,or_
+    available=select(Stock.product_id,func.sum(Stock.quantity-Stock.reserved).label('units')).where(Stock.org_id==oid).group_by(Stock.product_id).subquery()
+    reported=select(Disruption.order_id).where(Disruption.org_id==oid,Disruption.status=='OPEN')
+    # Keyset-free scan of every eligible order, not the first 100 open orders.
+    # Bound the batch transparently; pending events remain pending if it fails.
+    orders=s.scalars(select(Order).outerjoin(available,available.c.product_id==Order.product_id).where(Order.org_id==oid,Order.status=='OPEN',or_(func.coalesce(available.c.units,0)<Order.quantity,Order.id.in_(reported))).order_by(Order.id).limit(501)).all()
+    if len(orders)>500:error(422,'More than 500 affected orders; split the operational scope before processing')
     for order in orders:
-        snap=snapshot(s,oid,order.id)
-        reported=s.scalar(select(Disruption.id).where(Disruption.org_id==oid,Disruption.order_id==order.id,Disruption.status=='OPEN').limit(1))
-        if sum(x['quantity']-x['reserved'] for x in snap['stock'])>=order.quantity and not reported: continue
         digest=fingerprint(tool_snapshot(s,oid,order.id))
         prior=s.scalar(select(WorkflowJob).where(WorkflowJob.org_id==oid,WorkflowJob.order_id==order.id,WorkflowJob.workflow=='recovery',WorkflowJob.snapshot_hash==digest))
         if prior: continue
