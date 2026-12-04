@@ -424,14 +424,14 @@ from .tools import REGISTRY, OrderArgs, metadata, run_read_tool, FILTER_MODELS, 
 from pydantic import ValidationError
 class ToolInput(Schema):
  name:str=Field(min_length=1,max_length=80)
- arguments:dict
+ arguments:dict|OrderArgs
 @app.get(P+'/tools')
 def tool_registry(ctx=Depends(org_context,scope="function")):
  return metadata()
 @app.post(P+'/tools/execute')
 def tool_execute(data:ToolInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if data.name not in REGISTRY: error(404,'Tool not registered')
- try: arguments=FILTER_MODELS.get(data.name,OrderArgs).model_validate(data.arguments)
+ try: arguments=FILTER_MODELS.get(data.name,OrderArgs).model_validate(data.arguments.model_dump() if isinstance(data.arguments,OrderArgs) else data.arguments)
  except ValidationError: error(422,'Invalid arguments for selected tool')
  oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=tool_snapshot(s,oid,arguments.order_id)
  if data.name in FILTER_MODELS:
