@@ -4,12 +4,32 @@ from .optimizer import optimize
 class OrderArgs(BaseModel):
  model_config=ConfigDict(extra='forbid')
  order_id:str=Field(min_length=1,max_length=36)
+class InventoryArgs(OrderArgs):
+ warehouse_id:str|None=Field(default=None,min_length=1,max_length=36)
+ minimum_available:int|None=Field(default=None,ge=0,le=10**7)
+class SupplierArgs(OrderArgs):
+ supplier_id:str|None=Field(default=None,min_length=1,max_length=36)
+ supplier_query:str|None=Field(default=None,min_length=1,max_length=120)
+ maximum_price_paise:int|None=Field(default=None,ge=1,le=10**10)
+ maximum_lead_days:int|None=Field(default=None,ge=0,le=3650)
+ minimum_capacity:int|None=Field(default=None,ge=0,le=10**7)
+ active_only:bool=False
+FILTER_MODELS={'get_inventory':InventoryArgs,'search_suppliers':SupplierArgs,'compare_supplier_quotes':SupplierArgs}
+def filtered_snapshot(name,snapshot,arguments):
+ from copy import deepcopy
+ result=deepcopy(snapshot)
+ if name=='get_inventory':
+  result['stock']=[x for x in result['stock'] if (arguments.warehouse_id is None or x['warehouse_id']==arguments.warehouse_id) and (arguments.minimum_available is None or x['quantity']-x['reserved']>=arguments.minimum_available)]
+ elif name in ('search_suppliers','compare_supplier_quotes'):
+  query=(arguments.supplier_query or '').casefold().strip()
+  result['offers']=[x for x in result['offers'] if (arguments.supplier_id is None or x['supplier_id']==arguments.supplier_id) and query in x['supplier'].casefold() and (arguments.maximum_price_paise is None or x['price_paise']<=arguments.maximum_price_paise) and (arguments.maximum_lead_days is None or x['lead_days']<=arguments.maximum_lead_days) and (arguments.minimum_capacity is None or x['capacity']>=arguments.minimum_capacity) and (not arguments.active_only or x['active'])]
+ return result
 class EmptyArgs(BaseModel): model_config=ConfigDict(extra='forbid')
 def available(snap): return sum(x['quantity']-x['reserved'] for x in snap['stock'])
 def inventory(s): return {'inventory':s['stock']}
 def availability(s): return {'available':available(s),'requested':s['order']['quantity']}
 def shortage(s): return {'shortage':max(0,s['order']['quantity']-available(s))}
-def suppliers(s): return {'offers':[{**{k:o[k] for k in ('id','supplier','active','capacity','lead_days','price_paise')},'minimum_order_units':o.get('minimum_order_units',1)} for o in s['offers']]}
+def suppliers(s): return {'offers':[{**{k:o[k] for k in ('id','supplier_id','supplier','active','capacity','lead_days','price_paise')},'minimum_order_units':o.get('minimum_order_units',1)} for o in s['offers']]}
 def quotes(s): return {'offers':sorted(suppliers(s)['offers'],key=lambda o:(o['price_paise'],o['id']))}
 def capacity(s):
  eligible=[];excluded=[]
@@ -43,7 +63,7 @@ REGISTRY={
  'validate_budget':('Finance','Compare procurement cost and remaining budget',budget),
 }
 from .tool_contracts import OUTPUT_MODELS,validate_result
-def metadata(): return [{'name':k,'agent_group':v[0],'description':v[1],'read_only':True,'version':'0.2','input_schema':OrderArgs.model_json_schema(),'output_schema':OUTPUT_MODELS[k].model_json_schema(),'permissions':['authenticated_organization_member']} for k,v in REGISTRY.items()]
+def metadata(): return [{'name':k,'agent_group':v[0],'description':v[1],'read_only':True,'version':'0.2','input_schema':FILTER_MODELS.get(k,OrderArgs).model_json_schema(),'output_schema':OUTPUT_MODELS[k].model_json_schema(),'permissions':['authenticated_organization_member']} for k,v in REGISTRY.items()]
 def run_read_tool(name,snapshot):
  return validate_result(name,REGISTRY[name][2](snapshot))
 
