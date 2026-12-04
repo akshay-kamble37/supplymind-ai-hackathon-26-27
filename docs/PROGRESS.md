@@ -117,3 +117,6 @@ Migration 0014 adds 12 named unique tenant identifiers and 32 same-organization 
 
 ## Phase A Next.js business interfaces
 Added account/profile/reset/verification views, master editing, member management, operational approvals, reservations, quote requests, supplier metrics, route matrices, reports/export, read-only tool console, twin network and scenario forms, record search/pagination and five public information pages. Some workflows still need richer structured forms, API pagination wiring and full localization. No live browser verification claimed.
+
+## Phase A local model and governed knowledge
+Added optional loopback-only model adapter for local tool selection and 768-dimension embeddings; no external model service required for default routing. Added transparent keyword auto selection with fallback, PDF ingestion with bounded extraction, hybrid reciprocal rank retrieval, PostgreSQL vector expression index and private persistent conversation threads linked to audit runs. Local model must be installed and configured separately; no inference verified. History is stored, not automatically interpreted by the model. Migration 0015 pending. No paid calls or external provider enabled.

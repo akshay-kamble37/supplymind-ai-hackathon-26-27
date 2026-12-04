@@ -10,3 +10,4 @@ simpy==4.1.1
 networkx>=3.4,<4
 ortools>=9.12,<10
 mcp>=1.20,<2
+pypdf>=6,<7

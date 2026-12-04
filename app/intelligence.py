@@ -14,7 +14,7 @@ class CopilotInput(Schema):
  order_id:str
  message:str=Field(min_length=1,max_length=1200)
  locale:str='en'
- workflow:Literal['recovery','inventory','procurement','logistics','resilience','governance','simulation']='recovery'
+ workflow:Literal['recovery','inventory','procurement','logistics','resilience','governance','simulation','auto']='recovery'
 class SimulationInput(Schema):
  order_id:str
  quantity:int|None=Field(default=None,gt=0,le=10**7)
@@ -24,16 +24,13 @@ class SimulationInput(Schema):
  disabled_warehouse_id:str|None=None
  transport_delay_days:int=Field(default=0,ge=0,le=365)
  budget_paise:int|None=Field(default=None,ge=0,le=10**14)
-def gemini(prompt):
- key=os.getenv('GEMINI_API_KEY')
- model=os.getenv('GEMINI_MODEL','')
- if os.getenv('ENABLE_LIVE_AI','false').lower()!='true' or not key or not re.fullmatch(r'[A-Za-z0-9._-]+',model): raise RuntimeError('Live model not enabled/configured')
- payload={'contents':[{'parts':[{'text':prompt}]}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':512,'temperature':0}}
- req=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','x-goog-api-key':key},method='POST')
- try:
-  with urllib.request.urlopen(req,timeout=12) as response: data=json.loads(response.read(262144))
-  return json.loads(''.join(p.get('text','') for p in data['candidates'][0]['content']['parts'] if not p.get('thought')))
- except (OSError,ValueError,KeyError,IndexError,TypeError): raise RuntimeError('Model unavailable') from None
+def select_workflow(message):
+    # Transparent keyword routing, not an LLM. Explicit choices remain available.
+    terms={'inventory':('stock','inventory','warehouse','भंडार','साठा','स्टॉक'),'procurement':('supplier','purchase','quote','खरीद','पुरवठादार'),'logistics':('shipment','delivery','transport','वाहतूक','परिवहन'),'resilience':('risk','failure','disruption','जोखिम','धोका'),'governance':('approval','budget','policy','मंजूरी','मान्यता'),'simulation':('simulate','scenario','what if','परिदृश्य','अनुकरण')}
+    text=message.casefold()
+    scores={k:sum(term in text for term in words) for k,words in terms.items()}
+    best=max(scores,key=scores.get)
+    return best if scores[best] else 'recovery'
 class State(TypedDict):
  pending:list[str]
  events:list[dict]
@@ -59,14 +56,21 @@ def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depend
  if data.locale not in LOCALES: error(422,'Unsupported locale')
  oid=ctx[1].org_id;lock_org(s,oid);owned(s,Order,data.order_id,oid);snap=tool_snapshot(s,oid,data.order_id)
  # Structured workflow selection uses no external provider, and never grants permissions.
- selected=TEMPLATES[data.workflow]
+ workflow=select_workflow(data.message) if data.workflow=='auto' else data.workflow
+ selected=TEMPLATES[workflow]
+ selection_mode='keyword_router' if data.workflow=='auto' else 'explicit_template'
+ if data.workflow=='auto' and os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true':
+  from .local_model import choose_tools
+  try:
+   selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()]);selection_mode='local_model'
+  except RuntimeError: selection_mode='keyword_fallback'
  run=AgentRun(org_id=oid,order_id=data.order_id,user_id=ctx[0].id,request=data.message,locale=data.locale,status='FAILED',result={})
  try:
   events=run_graph(selected,snap)
   from .knowledge import search,SearchInput
   evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
   run.status='COMPLETED'
-  run.result={'events':events,'mode':'deterministic_langgraph','workflow':data.workflow,'selected_tools':selected,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':False,'request_interpretation':'explicit workflow selection; free text recorded as context, not interpreted by an LLM'}
+  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':False,'request_interpretation':selection_mode}
  except Exception as exc:
   # Never return internal exception text or sensitive data.
   run.result={'error':'Workflow could not complete. No operational action executed.','error_type':type(exc).__name__,'external_commitments':False}
@@ -118,7 +122,7 @@ def request_approval(run_id:str,ctx=Depends(org_context,scope="function"),s=Depe
  guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid)
  if not org.demo: error(403,'Demonstration organizations only')
  run=owned(s,AgentRun,run_id,oid)
- if run.status!='COMPLETED' or run.result.get('workflow')!='recovery': error(409,'Completed recovery workflow required')
+ if run.status!='COMPLETED' or run.result.get('workflow')!='recovery' or not set(TEMPLATES['recovery']).issubset(run.result.get('selected_tools',[])): error(409,'Completed recovery workflow required')
  if run.user_id!=ctx[0].id: error(403,'Only the workflow creator can request approval')
  if run.result.get('plan_id'):
   return output(owned(s,Plan,run.result['plan_id'],oid))

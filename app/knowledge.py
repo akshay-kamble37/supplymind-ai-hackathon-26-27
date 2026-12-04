@@ -12,17 +12,11 @@ class DocumentInput(Schema):
 class SearchInput(Schema):
     query:str=Field(min_length=1,max_length=1200)
     semantic:bool=False
+    hybrid:bool=False
 def embed(text_value):
-    model=os.getenv('EMBEDDING_MODEL','')
-    key=os.getenv('GEMINI_API_KEY')
-    if os.getenv('ENABLE_LIVE_AI','false').lower()!='true' or not key or not re.fullmatch(r'[A-Za-z0-9._-]+',model):
-        error(503,'Embedding provider not configured')
-    req=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':embedContent',data=json.dumps({'model':'models/'+model,'content':{'parts':[{'text':text_value}]},'outputDimensionality':768}).encode(),headers={'Content-Type':'application/json','x-goog-api-key':key},method='POST')
-    try:
-        with urllib.request.urlopen(req,timeout=12) as response: values=json.loads(response.read(262144))['embedding']['values']
-        if len(values)!=768 or any(not isinstance(v,(int,float)) or not math.isfinite(v) for v in values): raise ValueError('Invalid embedding')
-        return model,values
-    except (OSError,ValueError,TypeError,KeyError): error(503,'Embedding provider unavailable')
+    from .local_model import embedding
+    try:return embedding(text_value)
+    except RuntimeError:error(503,'Local embedding model unavailable')
 @app.post(P+'/knowledge',status_code=201)
 def ingest(data:DocumentInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'});oid=ctx[1].org_id;lock_org(s,oid)
@@ -43,13 +37,21 @@ def ingest(data:DocumentInput,ctx=Depends(org_context,scope="function"),s=Depend
 @app.post(P+'/knowledge/search')
 def search(data:SearchInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id
+    if data.hybrid:
+        semantic=search(SearchInput(query=data.query,semantic=True),ctx,s)
+        lexical=search(SearchInput(query=data.query),ctx,s)
+        ranks={};records={}
+        for source in (semantic['results'],lexical['results']):
+            for i,row in enumerate(source):
+                records[row['id']]=row;ranks[row['id']]=ranks.get(row['id'],0)+1/(60+i+1)
+        return {'mode':'hybrid_reciprocal_rank','results':[dict(records[k],fusion_score=ranks[k]) for k in sorted(ranks,key=lambda k:(-ranks[k],k))[:8]],'untrusted_evidence':True}
     if data.semantic:
         if engine.dialect.name!='postgresql': error(503,'Semantic retrieval requires PostgreSQL')
         model,vector=embed(data.query)
         rows=s.execute(text("""SELECT c.id,c.document_id,c.sequence,c.content,d.title,
-        CAST(CAST(c.embedding AS text) AS vector) <=> CAST(:vector AS vector) AS distance
+        CAST(CAST(c.embedding AS text) AS vector(768)) <=> CAST(:vector AS vector(768)) AS distance
         FROM knowledge_chunks c JOIN knowledge_documents d ON d.id=c.document_id AND d.org_id=c.org_id
-        WHERE c.org_id=:oid AND c.embedding_model=:model AND c.embedding IS NOT NULL
+        WHERE c.org_id=:oid AND c.embedding_model=:model AND json_typeof(c.embedding)='array'
         ORDER BY distance LIMIT 8"""),{'vector':json.dumps(vector),'oid':oid,'model':model}).mappings().all()
         return {'mode':'semantic_pgvector','results':[dict(x) for x in rows],'untrusted_evidence':True}
     terms=set(re.findall(r'\w+',data.query.casefold()))
@@ -62,3 +64,29 @@ def search(data:SearchInput,ctx=Depends(org_context,scope="function"),s=Depends(
     scored.sort(key=lambda x:(-x['score'],x['id']))
     return {'mode':'lexical','results':scored[:8],'untrusted_evidence':True}
 MODELS.update({'knowledge_documents':KnowledgeDocument})
+
+class PdfInput(Schema):
+    title:str=Field(min_length=1,max_length=200)
+    content_base64:str=Field(min_length=1,max_length=2800000)
+    embed:bool=False
+@app.post(P+'/knowledge/pdf',status_code=201)
+def ingest_pdf(data:PdfInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    import io,base64,binascii
+    from pypdf import PdfReader
+    guard(ctx,{'admin','manager'})
+    try:
+        raw=base64.b64decode(data.content_base64,validate=True)
+        if len(raw)>2*1024*1024 or not raw.startswith(b'%PDF-'):raise ValueError()
+        reader=PdfReader(io.BytesIO(raw),strict=True)
+        if reader.is_encrypted or len(reader.pages)>20:raise ValueError()
+        sections=[];length=0
+        for index,page in enumerate(reader.pages):
+            if page.get_contents() is not None and len(page.get_contents().get_data())>2*1024*1024:raise ValueError()
+            content=page.extract_text() or ''
+            length+=len(content)
+            if length>11000:raise ValueError()
+            sections.append(f'[Page {index+1}]\n'+content)
+        content='\n\n'.join(sections).strip()
+        if not any(c.strip() and not c.startswith('[Page ') for c in content.splitlines()):raise ValueError()
+    except Exception:error(422,'Unsupported PDF: use an unencrypted text PDF, at most 20 pages and 2 MB, with bounded extracted text')
+    return ingest(DocumentInput(title=data.title,content=content,embed=data.embed),ctx,s)

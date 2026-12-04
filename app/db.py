@@ -307,3 +307,16 @@ class TwinSnapshot(ID,OrgID,Base):
     source:Mapped[dict]=mapped_column(JSON)
     created_at:Mapped[int]=mapped_column(default=now)
     __table_args__=(UniqueConstraint('org_id','order_id','snapshot_hash'),)
+
+class Conversation(ID,OrgID,Base):
+    __tablename__='conversations'
+    owner_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    title:Mapped[str]=mapped_column(String(120))
+    created_at:Mapped[int]=mapped_column(default=now)
+class ConversationTurn(ID,OrgID,Base):
+    __tablename__='conversation_turns'
+    conversation_id:Mapped[str]=mapped_column(ForeignKey('conversations.id'))
+    run_id:Mapped[str]=mapped_column(ForeignKey('agent_runs.id'),unique=True)
+    sequence:Mapped[int]
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('conversation_id','sequence'),)
