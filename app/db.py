@@ -12,7 +12,23 @@ if HOSTED_DATABASE and not URL.startswith(('postgresql://','postgresql+psycopg:/
  raise RuntimeError('Hosted service requires an explicitly configured PostgreSQL database')
 if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)
 from .database_transport import connect_options
-engine=create_engine(URL, pool_pre_ping=True, hide_parameters=True, connect_args=connect_options(URL,HOSTED_DATABASE))
+# Bound hosted connection consumption; never retry transactions implicitly.
+def pool_setting(name, default, minimum, maximum):
+ value=int(os.getenv(name,str(default)))
+ if not minimum<=value<=maximum:
+  raise RuntimeError(name+' outside supported range')
+ return value
+
+pool_options={}
+if URL.startswith('postgresql+'):
+ pool_options={
+  'pool_size':pool_setting('DB_POOL_SIZE',3,1,20),
+  'max_overflow':pool_setting('DB_MAX_OVERFLOW',2,0,20),
+  'pool_timeout':pool_setting('DB_POOL_TIMEOUT',10,1,60),
+  'pool_recycle':pool_setting('DB_POOL_RECYCLE',300,30,3600),
+  'pool_use_lifo':True,
+ }
+engine=create_engine(URL, pool_pre_ping=True, hide_parameters=True, connect_args=connect_options(URL,HOSTED_DATABASE), **pool_options)
 if URL.startswith('sqlite'):
  @event.listens_for(engine,'connect')
  def fk(conn,_):
