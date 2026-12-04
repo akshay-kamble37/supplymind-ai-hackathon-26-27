@@ -38,4 +38,19 @@ def verify_schedule(s,p,shipment):
     if not shipment:return False,None
     row=s.scalar(select(ShipmentSchedule).join(BusinessOperation,BusinessOperation.id==ShipmentSchedule.operation_id).where(ShipmentSchedule.org_id==p.org_id,ShipmentSchedule.shipment_id==shipment.id,BusinessOperation.org_id==p.org_id,BusinessOperation.request_key=='integrated-schedule:'+p.id,BusinessOperation.status=='EXECUTED'))
     q=p.proposal
-    return bool(row and row.provider_id==q['carrier_id'] and row.cost_paise==q['transport_cost_paise'] and row.arrival_days==q['arrival_days'] and row.ready_days==q['estimated_ready_days']),row.id if row else None
+    valid=bool(row and row.provider_id==q['carrier_id'] and row.cost_paise==q['transport_cost_paise'] and row.arrival_days==q['arrival_days'] and row.ready_days==q['estimated_ready_days'])
+    if valid:
+        from .logistics import active_schedule
+        from fastapi import HTTPException
+        try:head=active_schedule(s,p.org_id,shipment.id)
+        except HTTPException:return False,row.id
+        pairs=s.execute(select(ShipmentSchedule,BusinessOperation).join(BusinessOperation,(BusinessOperation.id==ShipmentSchedule.operation_id)&(BusinessOperation.org_id==p.org_id)).where(ShipmentSchedule.org_id==p.org_id,ShipmentSchedule.shipment_id==shipment.id,BusinessOperation.status=='EXECUTED')).all()
+        records={r.id:r for r,op in pairs}
+        delta=0
+        for replacement,operation in pairs:
+            if replacement.id==row.id:continue
+            previous=operation.payload.get('preview',{}).get('previous_schedule_id')
+            if previous not in records or operation.result.get('quoted_cost_only') is not False or operation.result.get('budget_delta_paise')!=replacement.cost_paise-records[previous].cost_paise:return False,row.id
+            delta+=operation.result['budget_delta_paise']
+        valid=bool(head and row.cost_paise+delta==head.cost_paise)
+    return valid,row.id if row else None

@@ -17,7 +17,7 @@ Derived from section 12 of `docs/original-requirements.md`. Name coverage is not
 | 11 | `check_supplier_capacity` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 12 | `create_purchase_order` | Governed action | Persistent internal procurement operation draft. |
 | 13 | `submit_purchase_order` | Governed action | Internal commitment only; external dispatch disabled. |
-| 14 | `cancel_purchase_order` | Governed action | Unexecuted drafts only; committed cancellation requires compensation. |
+| 14 | `cancel_purchase_order` | Governed action | Draft cancellation plus a separate approved outstanding-unit cancellation operation; no external supplier cancellation. |
 | 15 | `request_supplier_quotation` | Governed action | Persisted internal request; no supplier dispatch. |
 | 16 | `get_shipment_status` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 17 | `calculate_delivery_eta` | Read | Configured carrier lead time, not real-time ETA. |
@@ -35,7 +35,7 @@ Derived from section 12 of `docs/original-requirements.md`. Name coverage is not
 | 29 | `optimize_procurement` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 30 | `optimize_inventory_allocation` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 31 | `optimize_warehouse_selection` | Read | Zero incremental stock-cost assumption. |
-| 32 | `optimize_supply_chain_plan` | Read | Bounded joint analysis, not directly executable. |
+| 32 | `optimize_supply_chain_plan` | Read | Single-order and selected-portfolio joint optimization connected to separate approval and verified internal execution. |
 | 33 | `validate_constraints` | Read | Implemented procurement constraints only. |
 | 34 | `rank_recovery_plans` | Read | Offer-exclusion candidates and configured cost/time ordering. |
 | 35 | `create_simulation` | Governed action | Stored isolated order-level scenario. |

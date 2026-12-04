@@ -154,7 +154,8 @@ def network(s,oid,order_id=None):
     for shipment in records(Shipment,Shipment.order_id.in_(order_ids)):
         graph.add_node(shipment.id,kind='shipment',label='Shipment '+shipment.id[:8],status=shipment.status,quantity=shipment.quantity)
         graph.add_edge(shipment.order_id,shipment.id,kind='recorded shipment')
-        schedule=s.scalars(select(ShipmentSchedule).where(ShipmentSchedule.org_id==oid,ShipmentSchedule.shipment_id==shipment.id).order_by(ShipmentSchedule.created_at.desc(),ShipmentSchedule.id.desc()).limit(1)).first()
+        from .logistics import active_schedule
+        schedule=active_schedule(s,oid,shipment.id)
         if schedule:
             provider=owned(s,TransportProvider,schedule.provider_id,oid)
             graph.add_node(provider.id,kind='carrier',label=provider.name)

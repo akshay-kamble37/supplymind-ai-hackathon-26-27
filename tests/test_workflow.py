@@ -643,3 +643,27 @@ def test_runtime_diagnostics_and_grounded_recommendations(setup,monkeypatch):
     trace_ids={e['trace_id'] for e in r['result']['events']}
     assert summary['recommendations'] and all(x['trace_id'] in trace_ids for x in summary['recommendations'])
     assert summary['recommendation_language']=='en'
+
+def test_integrated_carrier_reschedule_compensation(setup):
+    a,f,o,root,order=setup
+    first=post(a,root+'/transport-providers',{'name':'Original carrier','capacity':200,'cost_paise':10000,'lead_days':1},201)
+    args={'order_id':order,'objective':'cost'}
+    candidate=post(a,root+'/integrated-planning',args)['candidates'][0]
+    p=post(a,root+'/integrated-plans',{**args,'carrier_id':candidate['carrier_id'],'expected_candidate':candidate})
+    path=root+'/plans/'+p['id']
+    post(f,path+'/approve');r=post(a,path+'/execute')
+    shipment=r['verification']['shipment_id']
+    replacement=post(a,root+'/transport-providers',{'name':'Replacement carrier','capacity':200,'cost_paise':5000,'lead_days':1},201)
+    body={'shipment_id':shipment,'provider_id':replacement['id'],'ready_days':2,'request_key':'replace-carrier-001'}
+    req=post(a,root+'/shipment-schedule-requests',body,201)
+    assert req['payload']['preview']['budget_delta_paise']==-5000
+    url=root+'/shipment-schedule-requests/'+req['id']
+    post(a,url+'/execute',expected=409);post(f,url+'/approve')
+    res=post(a,url+'/execute')
+    assert res['result']['budget_delta_paise']==-5000 and not res['result']['external_commitments']
+    assert post(a,url+'/execute')['result']==res['result']
+    assert get(a,root+'/dashboard')['committed_paise']==268005000
+    assert get(a,path+'/verify')['verified']
+    graph=get(a,root+'/digital-twin/'+order)
+    assert any(n['id']==replacement['id'] for n in graph['nodes'])
+    assert not any(n['id']==first['id'] for n in graph['nodes'])
