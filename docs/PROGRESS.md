@@ -161,3 +161,6 @@ Connected integrated planning to both frontends, allowing cost/time/risk selecti
 
 ## Phase A tool contracts and coverage audit
 Compared both registries with the exact 50 mandatory names from the original specification and recorded semantic gaps in docs/TOOL_AUDIT.md. Added top-level typed result contracts for every read-only tool, validated at both direct API and LangGraph boundaries, with output schema/permission metadata. Nested evidence remains flexible JSON; action result schemas are common envelopes. Tests enforce exact name coverage and contract registration. No claim of full mandatory semantics or autonomous LLM execution.
+
+## Phase A worker deployment option and diagnostics
+Added an explicitly opt-in PostgreSQL co-located worker with graceful lifespan shutdown, process-local last-tick/failure health state and administrator diagnostics. Event dispatch now detects shortages before queuing analysis and considers recorded open disruptions even when current stock meets demand. On sleeping free web instances the worker stops; it is not an always-on service. No external actions or runtime flags enabled. Added architecture and operations documentation; native MCP/worker deployment and full production review remain separate gates.

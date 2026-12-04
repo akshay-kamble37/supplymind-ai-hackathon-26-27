@@ -52,3 +52,18 @@ def main():
         time.sleep(5)
 
 if __name__=='__main__':main()
+
+async def serve(stop,status):
+    """Co-located worker; runs only while the web instance is awake."""
+    import asyncio
+    from starlette.concurrency import run_in_threadpool
+    while not stop.is_set():
+        try:
+            await run_in_threadpool(tick)
+            status.update({'state':'RUNNING','last_tick':now(),'last_error_type':None})
+        except Exception as exc:
+            status.update({'state':'DEGRADED','last_error_type':type(exc).__name__})
+            log.warning('Embedded workflow tick failed: %s',type(exc).__name__)
+        try:await asyncio.wait_for(stop.wait(),timeout=10)
+        except asyncio.TimeoutError:pass
+    status['state']='STOPPED'

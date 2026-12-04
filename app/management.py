@@ -111,3 +111,19 @@ def report(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functio
 def approvals(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id
     return {'recovery_plans':[output(x) for x in s.scalars(select(Plan).where(Plan.org_id==oid,Plan.status.in_(['AWAITING_APPROVAL','APPROVED'])))],'operations':[output(x) for x in s.scalars(select(BusinessOperation).where(BusinessOperation.org_id==oid,BusinessOperation.status.in_(['AWAITING_APPROVAL','APPROVED'])))]}
+
+@app.get(P+'/system-status')
+def system_status(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    import os
+    from .account_recovery import configured
+    guard(ctx,{'admin','manager','auditor'})
+    oid=ctx[1].org_id
+    def counts(model,column):
+        return {str(k):v for k,v in s.execute(select(column,func.count()).where(model.org_id==oid).group_by(column))}
+    worker=getattr(request.app.state,'worker_status',None)
+    return {'database':engine.dialect.name,'worker':worker or {'state':'NOT_RUNNING_IN_THIS_PROCESS','last_tick':None},
+        'jobs_by_status':counts(WorkflowJob,WorkflowJob.status),'events_by_status':counts(DomainEvent,DomainEvent.status),
+        'smtp_configured':configured(),'local_model_configured':os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and bool(os.getenv('LOCAL_CHAT_MODEL')),
+        'native_mcp_configured':os.getenv('ENABLE_HOSTED_MCP','false').lower()=='true',
+        'production_mode':False,'external_transactions_enabled':False,
+        'scope':'Configuration flags do not establish provider connectivity; worker status is process-local.'}

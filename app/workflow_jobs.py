@@ -19,7 +19,8 @@ def enqueue(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functi
     orders=s.scalars(select(Order).where(Order.org_id==oid,Order.status=='OPEN').order_by(Order.id).limit(100)).all()
     for order in orders:
         snap=snapshot(s,oid,order.id)
-        if sum(x['quantity']-x['reserved'] for x in snap['stock'])>=order.quantity: continue
+        reported=s.scalar(select(Disruption.id).where(Disruption.org_id==oid,Disruption.order_id==order.id,Disruption.status=='OPEN').limit(1))
+        if sum(x['quantity']-x['reserved'] for x in snap['stock'])>=order.quantity and not reported: continue
         digest=fingerprint(snap)
         prior=s.scalar(select(WorkflowJob).where(WorkflowJob.org_id==oid,WorkflowJob.order_id==order.id,WorkflowJob.workflow=='recovery',WorkflowJob.snapshot_hash==digest))
         if prior: continue
@@ -78,7 +79,10 @@ def events(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functio
     guard(ctx,PLAN);oid=ctx[1].org_id;lock_org(s,oid)
     pending=s.scalars(select(DomainEvent).where(DomainEvent.org_id==oid,DomainEvent.status=='PENDING').order_by(DomainEvent.created_at,DomainEvent.id).limit(100)).all()
     if not pending:return {'events_processed':0,'queued':[]}
+    from .operations import detect
+    incidents=detect(ctx,s)
     result=enqueue(ctx,s)
+    result['new_disruptions']=incidents['created']
     for event in pending:event.status='PROCESSED';event.processed_at=now()
     return {'events_processed':len(pending),**result}
 MODELS.update({'workflow_jobs':WorkflowJob,'domain_events':DomainEvent})

@@ -57,3 +57,11 @@ Exact integer single-SKU linear unit-cost allocation, subject to unreserved inve
 - `.github/workflows/ci.yml`, `Dockerfile`: starter configurations; cloud/container build not verified.
 
 The original Next.js, Neon PostgreSQL, LangGraph, Gemini, Redis, Langfuse, FastMCP, OR-Tools, SimPy and 23-locale stack remains the target. This offline implementation uses a same-origin HTML/CSS/JavaScript UI and SQLite for local tests rather than pretending unavailable dependencies have been integrated. PostgreSQL connection support is configured through SQLAlchemy but not verified, and tenant isolation is application enforced, not database RLS. No external keys are included.
+
+## Current architecture and integration references
+
+- [Architecture and operating guide](docs/ARCHITECTURE.md)
+- [Mandatory tool audit](docs/TOOL_AUDIT.md)
+- [Native MCP integration](docs/MCP.md)
+
+The application remains an internally governed, security-review-pending workspace. No external financial execution is enabled. A green build does not certify full production readiness.

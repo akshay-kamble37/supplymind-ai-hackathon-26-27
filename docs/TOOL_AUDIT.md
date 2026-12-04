@@ -21,7 +21,7 @@ Derived from section 12 of `docs/original-requirements.md`. Name coverage is not
 | 15 | `request_supplier_quotation` | Governed action | Persisted internal request; no supplier dispatch. |
 | 16 | `get_shipment_status` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 17 | `calculate_delivery_eta` | Read | Configured carrier lead time, not real-time ETA. |
-| 18 | `optimize_delivery_route` | Missing | Callable source implementation; exact original semantics require dedicated acceptance verification. |
+| 18 | `optimize_delivery_route` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 19 | `compare_transport_options` | Read | Callable source implementation; exact original semantics require dedicated acceptance verification. |
 | 20 | `create_shipment` | Governed action | Shipment created atomically by approved recovery; tool retrieves that record. |
 | 21 | `reschedule_shipment` | Governed action | Callable source implementation; exact original semantics require dedicated acceptance verification. |

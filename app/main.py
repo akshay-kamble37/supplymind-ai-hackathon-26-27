@@ -25,17 +25,27 @@ if os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and (os.getenv('E
 if PROD: raise RuntimeError('Pilot release: production disabled until identity verification, rate limiting, PostgreSQL tests and security review are complete')
 @asynccontextmanager
 async def lifespan(app):
+ import asyncio
+ from contextlib import AsyncExitStack
  if not HOSTED and not PROD: Base.metadata.create_all(engine)
- if os.getenv('ENABLE_HOSTED_MCP','false').lower()=='true':
-  from .hosted_mcp import build
-  server,transport=build()
-  # One fresh session manager per application lifespan; mount before serving.
-  from starlette.routing import Mount
-  route=Mount('/mcp',app=transport);app.router.routes.append(route)
-  try:
-   async with server.session_manager.run():yield
-  finally:app.router.routes.remove(route)
- else:yield
+ async with AsyncExitStack() as stack:
+  if os.getenv('ENABLE_HOSTED_MCP','false').lower()=='true':
+   from .hosted_mcp import build
+   from starlette.routing import Mount
+   server,transport=build()
+   route=Mount('/mcp',app=transport);app.router.routes.append(route)
+   stack.callback(app.router.routes.remove,route)
+   await stack.enter_async_context(server.session_manager.run())
+  if os.getenv('ENABLE_EMBEDDED_WORKER','false').lower()=='true':
+   if engine.dialect.name!='postgresql':raise RuntimeError('Embedded worker requires PostgreSQL')
+   from .worker import serve
+   stop=asyncio.Event();app.state.worker_status={'state':'STARTING','last_tick':None}
+   task=asyncio.create_task(serve(stop,app.state.worker_status))
+   async def stop_worker():
+    stop.set();await task
+   stack.push_async_callback(stop_worker)
+  yield
+
 app=FastAPI(title='SupplyMind AI',version='0.1.0',lifespan=lifespan)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
