@@ -88,13 +88,10 @@ def remove(member_user_id:str,ctx=Depends(org_context,scope="function"),s=Depend
     s.delete(row);audit(s,ctx,'member.removed',{'user_id':member_user_id});return {'removed':True}
 @app.get(P+'/records-page/{kind}')
 def page(kind:str,limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=100000),q:str=Query('',max_length=120),sort:str='id',descending:bool=False,status:str=Query('',max_length=40),ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
-    if kind not in MODELS:error(404,'Unknown record type')
-    if kind=='audit':guard(ctx,{'admin','auditor','manager'})
-    model=MODELS[kind];oid=ctx[1].org_id
+    from .main import scoped_records
+    model,stmt=scoped_records(kind,ctx);oid=ctx[1].org_id
     cols={c.name:c for c in model.__table__.columns}
     if sort not in cols or sort not in {'id','name','sku','code','status','created_at','at','quantity','lead_days','price_paise'}:error(422,'Unsupported sort')
-    stmt=select(model).where(model.org_id==oid)
-    if kind=='agent_runs':stmt=stmt.where(AgentRun.user_id==ctx[0].id)
     from sqlalchemy import or_,String
     searchable=[c for c in cols.values() if isinstance(c.type,String) and c.name in {'name','sku','code','status','kind','customer'}]
     if status:

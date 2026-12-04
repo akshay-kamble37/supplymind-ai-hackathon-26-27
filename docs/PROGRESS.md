@@ -234,3 +234,6 @@ Replaced the integrated-rescheduling block with an explicit separately approved 
 
 ## Multi-order what-if and operational PDF export
 Added isolated multi-order baseline/scenario comparisons for warehouse, supplier and carrier outages, supplier/transit delay and demand increase. Uses the shared-capacity solver with copied inputs, reports full-feasibility and cost/arrival differences only when comparable, and never exposes a scenario fingerprint for approval. Both workspaces have structured controls. Added tenant-scoped PDF operational summary with database-derived status, inventory and INR budget values alongside CSV. Disposable tests verify no operational mutation and actual PDF contents. CI pending.
+
+## Authorization and retrieval hardening
+Unified record query authorization so server pagination cannot bypass private-agent, workflow-owner and governance-role checks. Membership is checked before acquiring the organization lock and rechecked after it for writes. Lexical retrieval preserves Unicode combining marks, normalizes new text, filters tenant-scoped candidates before a documented scan bound and reports truncation. Added permission parity and Marathi evidence retrieval tests. Added a dedicated dependency-security CI job for Python and production npm dependency audits; a successful scan is not formal security certification. CI pending.

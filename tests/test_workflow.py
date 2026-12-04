@@ -692,3 +692,25 @@ def test_operational_pdf_export(setup):
     text=' '.join(p.extract_text() for p in PdfReader(BytesIO(result.content)).pages)
     assert 'Operational summary' in text and '3,000,000.00' in text
     assert o.get('/api/v1'+root+'/reports/summary.pdf').status_code==404
+
+def test_record_scope_parity_for_private_and_governance_data(setup):
+    a,f,o,root,order=setup
+    post(a,root+'/workflow-jobs/enqueue')
+    post(a,root+'/copilot',{'order_id':order,'message':'Review stock','workflow':'inventory','locale':'en'})
+    for kind in ('workflow_jobs','domain_events','audit'):
+        assert f.get('/api/v1'+root+'/records/'+kind).status_code==403
+        assert f.get('/api/v1'+root+'/records-page/'+kind).status_code==403
+        assert o.get('/api/v1'+root+'/records-page/'+kind).status_code==404
+    assert get(f,root+'/records/agent_runs')==[]
+    assert get(f,root+'/records-page/agent_runs')['total']==0
+    assert get(a,root+'/records-page/agent_runs')['total']==1
+
+def test_indic_lexical_evidence_preserves_marks(setup):
+    from app.knowledge import tokens
+    a,f,o,root,order=setup
+    assert 'साठा' in tokens('साठा तपासा')
+    doc=post(a,root+'/knowledge',{'title':'Marathi stock policy','content':'साठा तपासा आणि पुरवठा नोंदवा.'},201)
+    r=post(a,root+'/knowledge/search',{'query':'साठा'})
+    assert r['results'][0]['document_id']==doc['id']
+    assert not r['candidate_scan_truncated']
+    post(o,root+'/knowledge/search',{'query':'साठा'},404)

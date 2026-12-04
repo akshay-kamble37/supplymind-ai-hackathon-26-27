@@ -1,8 +1,8 @@
 """Tenant-scoped knowledge ingestion and retrieval. Documents remain untrusted data."""
-import os,json,hashlib,re,urllib.request,math
+import os,json,hashlib,re,urllib.request,math,unicodedata
 from fastapi import Depends
 from pydantic import Field
-from sqlalchemy import select,text,func,delete
+from sqlalchemy import select,text,func,delete,or_
 from .db import *
 from .main import app,P,db,org_context,guard,lock_org,owned,audit,output,error,Schema,MODELS
 class DocumentInput(Schema):
@@ -20,7 +20,7 @@ def embed(text_value):
 @app.post(P+'/knowledge',status_code=201)
 def ingest(data:DocumentInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'});oid=ctx[1].org_id;lock_org(s,oid)
-    source=data.content.strip()
+    source=unicodedata.normalize('NFC',data.content.strip())
     if not source: error(422,'Document is empty')
     digest=hashlib.sha256(source.encode()).hexdigest()
     existing=s.scalar(select(KnowledgeDocument).where(KnowledgeDocument.org_id==oid,KnowledgeDocument.content_hash==digest))
@@ -34,6 +34,17 @@ def ingest(data:DocumentInput,ctx=Depends(org_context,scope="function"),s=Depend
         s.add(KnowledgeChunk(org_id=oid,document_id=document.id,sequence=i,content=chunk,embedding=vector,embedding_model=model))
     audit(s,ctx,'knowledge.ingested',{'id':document.id,'chunks':len(chunks),'embedded':data.embed})
     return output(document)
+def tokens(value):
+    # Preserve combining vowel signs and diacritics in Indic and other scripts.
+    words=[];word=[]
+    for char in unicodedata.normalize('NFC',value.casefold()):
+        if unicodedata.category(char)[0] in ('L','M','N'):
+            word.append(char)
+        elif word:
+            words.append(''.join(word));word=[]
+    if word:words.append(''.join(word))
+    return set(words)
+
 @app.post(P+'/knowledge/search')
 def search(data:SearchInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id
@@ -44,7 +55,7 @@ def search(data:SearchInput,ctx=Depends(org_context,scope="function"),s=Depends(
         for source in (semantic['results'],lexical['results']):
             for i,row in enumerate(source):
                 records[row['id']]=row;ranks[row['id']]=ranks.get(row['id'],0)+1/(60+i+1)
-        return {'mode':'hybrid_reciprocal_rank','results':[dict(records[k],fusion_score=ranks[k]) for k in sorted(ranks,key=lambda k:(-ranks[k],k))[:8]],'untrusted_evidence':True}
+        return {'mode':'hybrid_reciprocal_rank','results':[dict(records[k],fusion_score=ranks[k]) for k in sorted(ranks,key=lambda k:(-ranks[k],k))[:8]],'untrusted_evidence':True,'candidate_scan_truncated':lexical.get('candidate_scan_truncated',False)}
     if data.semantic:
         if engine.dialect.name!='postgresql': error(503,'Semantic retrieval requires PostgreSQL')
         model,vector=embed(data.query)
@@ -54,15 +65,17 @@ def search(data:SearchInput,ctx=Depends(org_context,scope="function"),s=Depends(
         WHERE c.org_id=:oid AND c.embedding_model=:model AND json_typeof(c.embedding)='array'
         ORDER BY distance LIMIT 8"""),{'vector':json.dumps(vector),'oid':oid,'model':model}).mappings().all()
         return {'mode':'semantic_pgvector','results':[dict(x) for x in rows],'untrusted_evidence':True}
-    terms=set(re.findall(r'\w+',data.query.casefold()))
-    if not terms: return {'mode':'lexical','results':[],'untrusted_evidence':True}
-    records=s.execute(select(KnowledgeChunk,KnowledgeDocument.title).join(KnowledgeDocument,KnowledgeDocument.id==KnowledgeChunk.document_id).where(KnowledgeChunk.org_id==oid,KnowledgeDocument.org_id==oid).order_by(KnowledgeChunk.id).limit(2000)).all()
+    terms=tokens(data.query)
+    if not terms:return {'mode':'lexical','results':[],'untrusted_evidence':True,'candidate_scan_truncated':False}
+    if len(terms)>64:error(422,'Search query exceeds 64 distinct words')
+    stmt=select(KnowledgeChunk,KnowledgeDocument.title).join(KnowledgeDocument,(KnowledgeDocument.id==KnowledgeChunk.document_id)&(KnowledgeDocument.org_id==KnowledgeChunk.org_id)).where(KnowledgeChunk.org_id==oid,KnowledgeDocument.org_id==oid,or_(*[KnowledgeChunk.content.icontains(t,autoescape=True) for t in sorted(terms)])).order_by(KnowledgeChunk.id).limit(2001)
+    records=s.execute(stmt).all()
     scored=[]
-    for c,title in records:
-        score=len(terms & set(re.findall(r'\w+',c.content.casefold())))
+    for c,title in records[:2000]:
+        score=len(terms & tokens(c.content))
         if score: scored.append({'id':c.id,'document_id':c.document_id,'sequence':c.sequence,'content':c.content,'title':title,'score':score})
     scored.sort(key=lambda x:(-x['score'],x['id']))
-    return {'mode':'lexical','results':scored[:8],'untrusted_evidence':True}
+    return {'mode':'lexical','results':scored[:8],'untrusted_evidence':True,'candidate_scan_truncated':len(records)>2000}
 MODELS.update({'knowledge_documents':KnowledgeDocument})
 
 class PdfInput(Schema):

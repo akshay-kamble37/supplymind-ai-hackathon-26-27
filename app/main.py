@@ -135,9 +135,12 @@ def require_verified(u):
 
 def org_context(org_id:str, request:Request, u=Depends(user,scope="function"),s=Depends(db,scope="function")):
  require_verified(u)
- if request.method not in {'GET','HEAD','OPTIONS'}: lock_org(s,org_id)
  m=s.scalar(select(Membership).where(Membership.user_id==u.id,Membership.org_id==org_id))
  if not m: error(404,'Organization not found')
+ if request.method not in {'GET','HEAD','OPTIONS'}:
+  lock_org(s,org_id)
+  m=s.scalar(select(Membership).where(Membership.user_id==u.id,Membership.org_id==org_id).execution_options(populate_existing=True))
+  if not m:error(404,'Organization not found')
  return (u,m)
 def guard(ctx,roles):
  if ctx[1].role not in roles: error(403,'Insufficient permission')
@@ -286,18 +289,21 @@ def seed(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function"
  c=Customer(org_id=oid,name='Fictional electronics retailer',code='DEMO-001'); s.add(c); s.flush()
  order=Order(org_id=oid,customer=c.name,customer_id=c.id,product_id=p.id,quantity=200,deadline_days=3); s.add(order); s.flush(); s.add(Disruption(org_id=oid,order_id=order.id,kind='SUPPLIER_DELAY')); audit(s,ctx,'demo.seeded',{'order_id':order.id}); return {'order_id':order.id}
 MODELS={'products':Product,'warehouses':Warehouse,'inventory':Stock,'suppliers':Supplier,'offers':Offer,'customers':Customer,'orders':Order,'disruptions':Disruption,'plans':Plan,'purchases':Purchase,'reservations':Reservation,'shipments':Shipment,'audit':Audit}
-@app.get(P+'/records/{kind}')
-def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
- if kind not in MODELS: error(404,'Unknown record type')
- if kind=='audit': guard(ctx,{'admin','auditor','manager'})
- if kind=='agent_runs': return [output(x) for x in s.scalars(select(AgentRun).where(AgentRun.org_id==ctx[1].org_id,AgentRun.user_id==ctx[0].id).order_by(AgentRun.id))]
+def scoped_records(kind,ctx):
+ if kind not in MODELS:error(404,'Unknown record type')
+ oid=ctx[1].org_id;model=MODELS[kind];stmt=select(model).where(model.org_id==oid)
+ if kind in ('audit','domain_events'):guard(ctx,{'admin','auditor','manager'})
+ if kind=='agent_runs':stmt=stmt.where(AgentRun.user_id==ctx[0].id)
  if kind=='workflow_jobs':
   guard(ctx,PLAN)
-  query=select(WorkflowJob).where(WorkflowJob.org_id==ctx[1].org_id)
-  if ctx[1].role!='admin':query=query.where(WorkflowJob.requested_by==ctx[0].id)
-  return [output(x) for x in s.scalars(query.order_by(WorkflowJob.created_at.desc(),WorkflowJob.id).limit(200))]
- if kind=='domain_events':guard(ctx,{'admin','manager','auditor'})
- return [output(x) for x in rows(s,MODELS[kind],ctx[1].org_id)]
+  if ctx[1].role!='admin':stmt=stmt.where(WorkflowJob.requested_by==ctx[0].id)
+ return model,stmt
+@app.get(P+'/records/{kind}')
+def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ model,stmt=scoped_records(kind,ctx)
+ if kind=='workflow_jobs':stmt=stmt.order_by(WorkflowJob.created_at.desc(),WorkflowJob.id).limit(200)
+ else:stmt=stmt.order_by(model.id)
+ return [output(x) for x in s.scalars(stmt)]
 @app.get(P+'/dashboard')
 def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  oid=ctx[1].org_id; o=s.get(Organization,oid)
