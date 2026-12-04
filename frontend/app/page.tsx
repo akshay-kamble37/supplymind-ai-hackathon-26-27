@@ -147,12 +147,12 @@ export default function Home(){
  async function mutate(path:string,data:unknown){await perform(async()=>{const r=await api(root+path,data);await load();setResult(r);setNotice('Saved.')})}
  const field=(key:string,label:string,type?:string):Field=>({key,label,type});
  const select=(key:string,label:string,k:string,display='name'):Field=>({key,label,options:k==='inventory'?(lookup.inventory??[]).map(r=>({value:String(r.id),label:text(lookup.products?.find(x=>x.id===r.product_id)?.name??'Product')+' · '+text(lookup.warehouses?.find(x=>x.id===r.warehouse_id)?.name??'Warehouse')+' · '+(Number(r.quantity)-Number(r.reserved))+' available'})):opts(lookup[k]??[],display)});
+ const options=(key:string,label:string,values:string[],initial?:string):Field=>({key,label,options:values.map(v=>({value:v,label:v})),initial});
  const inventoryFilters:Field[]=[{...select('warehouse_id','Warehouse','warehouses'),optional:true},{...field('minimum_available','Minimum available units','number'),optional:true}];
  const supplierFilters:Field[]=[{...select('supplier_id','Supplier','suppliers'),optional:true},{...field('supplier_query','Supplier name contains'),optional:true,maxLength:120},{...field('maximum_price_rupees','Maximum unit price ₹','number'),optional:true,min:.01,step:.01},{...field('maximum_lead_days','Maximum lead days','number'),optional:true},{...field('minimum_capacity','Minimum capacity','number'),optional:true},{...options('active_only','Supplier status',['true','false']),optional:true}];
  const normalizeFilters=(d:Row)=>{const args={...d};if(args.maximum_price_rupees!==undefined){args.maximum_price_paise=Math.round(Number(args.maximum_price_rupees)*100);delete args.maximum_price_rupees}if(args.active_only!==undefined)args.active_only=args.active_only==='true';return args};
  const action=(label:string,path:string,data:unknown={})=><button disabled={busy} onClick={()=>void mutate(path,data)}>{label}</button>;
  const getResult=(p:string)=>perform(async()=>{setResult(await api(root+p))});
- const options=(key:string,label:string,values:string[],initial?:string):Field=>({key,label,options:values.map(v=>({value:v,label:v})),initial});
  const operation=(kind:string,fields:Field[],label:string)=>form(fields,label,'/operations',d=>({request_key:crypto.randomUUID(),action:{kind,...d}}));
  const form=(fields:Field[],label:string,path:string,transform?:(d:Row)=>Row)=><Form locale={locale} fields={fields} label={label} busy={busy} onSubmit={d=>mutate(path,transform?transform(d):d)}/>;
  let body:ReactNode=null;
