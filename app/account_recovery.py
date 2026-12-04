@@ -1,5 +1,5 @@
 """Optional SMTP account recovery. Tokens are never returned by the API."""
-import os,secrets,smtplib,ssl,logging
+import os,secrets,smtplib,ssl,logging,json,urllib.request
 from email.message import EmailMessage
 from fastapi import Depends
 from pydantic import Field
@@ -12,8 +12,22 @@ class EmailInput(Schema):
 class ResetInput(TokenInput):
     password:str=Field(min_length=12,max_length=128)
 def configured():
-    return os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()=='true' and all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))
+    if os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()!='true':return False
+    provider=os.getenv('ACCOUNT_EMAIL_PROVIDER','smtp')
+    if provider=='resend':return all(os.getenv(x) for x in ('RESEND_API_KEY','SMTP_FROM'))
+    return provider=='smtp' and all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+
+def send_https(message):
+    payload={'from':str(message['From']),'to':[str(message['To'])],'subject':str(message['Subject']),'text':message.get_content()}
+    req=urllib.request.Request('https://api.resend.com/emails',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY'],'Content-Type':'application/json','User-Agent':'SupplyMind/0.3.1'},method='POST')
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    with opener.open(req,timeout=8) as response:
+        if not 200<=response.status<300:raise OSError('Email provider rejected request')
 def send_secure(message):
+    if os.getenv('ACCOUNT_EMAIL_PROVIDER','smtp')=='resend':return send_https(message)
     mode=os.getenv('SMTP_SECURITY','implicit_tls')
     context=ssl.create_default_context()
     host=os.environ['SMTP_HOST']
