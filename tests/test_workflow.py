@@ -749,3 +749,30 @@ def test_on_demand_drain_preserves_scope_and_approval(setup):
     assert get(a,url+'/progress')['steps_completed']==first['steps_total']
     assert get(a,root+'/dashboard')['committed_paise']==0
     assert post(a,root+'/agent-runs/'+first['run_id']+'/request-approval')['status']=='AWAITING_APPROVAL'
+
+
+def test_automatic_evidence_delegation_without_model(setup,monkeypatch):
+    monkeypatch.setenv('ENABLE_LOCAL_MODEL','false')
+    a,f,o,root,order=setup
+    r=post(a,root+'/copilot',{'order_id':order,'message':'Analyze stock','workflow':'auto','locale':'en'})
+    assert r['status']=='COMPLETED'
+    result=r['result']
+    assert result['selection_mode']=='keyword_router'
+    assert 'calculate_disruption_impact' in result['selected_tools']
+    assert 'evaluate_supplier_risk' in result['selected_tools']
+    assert len(result['selected_tools'])==len(set(result['selected_tools']))
+    traces={e['trace_id'] for e in result['events']}
+    assert all(d['source_trace_id'] in traces for d in result['delegation_decisions'])
+    assert get(a,root+'/dashboard')['committed_paise']==0
+
+def test_expanded_business_tool_evidence(setup):
+    a,f,o,root,order=setup
+    def invoke(name):
+        return post(a,root+'/tools/execute',{'name':name,'arguments':{'order_id':order}})['result']
+    capacity=invoke('check_supplier_capacity')
+    assert capacity['eligible_capacity']==sum(x['capacity'] for x in capacity['eligible_offers'])
+    impact=invoke('calculate_disruption_impact')
+    assert impact['shortage']==80
+    assert impact['recovery_procurement_cost_paise']==268000000
+    assert impact['one_day_shortage_penalty_scenario_paise'] is None
+    assert invoke('validate_constraints')['checks']=={'demand_fulfilled':True,'within_budget':True,'deadline_met':True}
