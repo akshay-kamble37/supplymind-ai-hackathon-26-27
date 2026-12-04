@@ -105,3 +105,6 @@ Added optional SMTP SSL email verification/reset, expiring hashed single-use tok
 
 ## Phase A management expansion
 Added scoped profile/password/session controls, master-record updates, membership role changes/removal, budget editing, paginated/filterable record API, reports and centralized approval reads. Tightened creation role checks. Source changes only; integration verification remains pending. SMTP and production guard unchanged.
+
+## Phase A durable execution
+Added transactional audit-derived domain events, checkpointed one-tool-at-a-time LangGraph job processing with durable result state and bounded retries, requester membership revalidation, explicit event dispatch endpoint, and opt-in standalone PostgreSQL worker with expiry cleanup. Worker only performs read-only analysis, never financial actions; no worker deployed. Checkpoints are application-managed, not native LangGraph checkpointer. Migration 0012 requires deployment reconciliation; no comprehensive testing claimed.

@@ -273,3 +273,13 @@ class AccountToken(Base):
     purpose:Mapped[str]=mapped_column(String(30))
     expires:Mapped[int]
     used_at:Mapped[int|None]=mapped_column(nullable=True)
+
+class DomainEvent(ID,OrgID,Base):
+    __tablename__='domain_events'
+    actor_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    event_type:Mapped[str]=mapped_column(String(80))
+    payload:Mapped[dict]=mapped_column(JSON)
+    status:Mapped[str]=mapped_column(String(20),default='PENDING')
+    created_at:Mapped[int]=mapped_column(default=now)
+    processed_at:Mapped[int|None]=mapped_column(nullable=True)
+    __table_args__=(CheckConstraint("status IN ('PENDING','PROCESSED','SKIPPED')"),)

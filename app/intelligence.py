@@ -1,5 +1,5 @@
 """Read-only model-selected tools, LangGraph and isolated digital scenarios."""
-import os,json,urllib.request,re,copy
+import os,json,urllib.request,re,copy,time
 from typing import TypedDict, Literal
 from fastapi import Depends
 from pydantic import Field
@@ -43,8 +43,8 @@ def run_graph(selected,snap):
   def execute(state):
    name=state['pending'][0]
    if REGISTRY[name][0]!=group: raise RuntimeError('Routing mismatch')
-   result=REGISTRY[name][2](snap)
-   return {'pending':state['pending'][1:],'events':state['events']+[{'trace_id':uid(),'agent':group,'tool':name,'result':result}]}
+   start=time.monotonic();result=REGISTRY[name][2](snap)
+   return {'pending':state['pending'][1:],'events':state['events']+[{'trace_id':uid(),'agent':group,'tool':name,'duration_ms':round((time.monotonic()-start)*1000,3),'result':result}]}
   return execute
  graph=StateGraph(State);graph.add_node('supervisor',supervisor)
  for group in GROUPS:

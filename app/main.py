@@ -90,7 +90,10 @@ def owned(s,model,id,org_id):
  if not obj: error(404,'Record not found')
  return obj
 def rows(s,model,org_id): return list(s.scalars(select(model).where(model.org_id==org_id).order_by(model.id)))
-def audit(s,ctx,action,detail): s.add(Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action=action,detail=detail))
+EVENT_ACTIONS={'inventory.created','inventory.updated','inventory.reserved','inventory.released','offer.created','offer.updated','supplier.updated','order.created','budget.updated','disruption.ticket_created','operation.execute','demo.seeded','extended_demo.seeded'}
+def audit(s,ctx,action,detail):
+ s.add(Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action=action,detail=detail))
+ if action in EVENT_ACTIONS: s.add(DomainEvent(org_id=ctx[1].org_id,actor_id=ctx[0].id,event_type=action,payload=detail))
 def output(obj): return {c.name:getattr(obj,c.name) for c in obj.__table__.columns}
 class Schema(BaseModel): model_config=ConfigDict(extra='forbid')
 class Register(Schema):
@@ -120,7 +123,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0011_account_tokens': error(503,'Database schema upgrade required')
+  if revision!='0012_domain_events': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
