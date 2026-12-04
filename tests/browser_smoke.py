@@ -78,6 +78,23 @@ def browser_flow(browser,url,tag):
     expect(page.get_by_role('row').filter(has=page.get_by_role('cell',name='Test component',exact=True)).get_by_role('cell',name='120',exact=True).first).to_be_visible(timeout=20000)
     wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
+    # Existing account must sign in after logout, and in a fresh browser context.
+    page.get_by_role('button',name='Sign out',exact=True).click()
+    expect(page.get_by_role('button',name='Sign in',exact=True)).to_be_visible(timeout=20000)
+    fill_form(page,'Sign in',{'Email':tag+'@example.test','Password':'local-test-password-12345'})
+    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(8,timeout=20000)
+    wait_ui(page)
+    context.close()
+    context=browser.new_context(viewport={'width':1440,'height':900})
+    page=context.new_page()
+    page.on('pageerror',lambda exc:errors.append(str(exc)))
+    page.on('response',lambda response:http_errors.append((response.status,response.url)) if '/api/v1/' in response.url and response.status>=400 and '/auth/me' not in response.url else None)
+    page.goto(url,wait_until='networkidle')
+    fill_form(page,'Sign in',{'Email':tag+'@example.test','Password':'local-test-password-12345'})
+    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(8,timeout=20000)
+    wait_ui(page);nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    expect(page.get_by_role('heading',name='North logistics center')).to_be_visible(timeout=20000)
+    expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
     nav(page,'Logistics');wait_ui(page);tab(page,'Route planning');wait_ui(page)
     fill_form(page,'Save route matrix',{'Matrix name':'Local route','Vehicle capacity':'10','Deadline minutes':'60','Depot name':'Main depot','Stop 2 name':'Customer stop','Stop 2 demand':'5','Travel minutes 1 to 2':'12','Travel minutes 2 to 1':'15'})
     expect(page.get_by_role('heading',name='Local route',exact=True)).to_be_visible(timeout=20000)
@@ -103,7 +120,7 @@ def browser_flow(browser,url,tag):
         assert box and box['x']>=-3 and box['x']+box['width']<=393, f'Mobile element exceeds viewport: {selector}'
     assert not errors,errors
     assert not http_errors,http_errors
-    print(f'{tag}: PASS — registration, organization, 8 groups, warehouse create/edit, stock, {len(visited)} contextual pages, mobile layout',flush=True)
+    print(f'{tag}: PASS — registration, existing-account re-login, organization, 8 groups, warehouse create/edit, stock, {len(visited)} contextual pages, mobile layout',flush=True)
     context.close()
 
 def main():

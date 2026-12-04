@@ -2,8 +2,12 @@ import os, uuid
 from datetime import datetime, timezone
 from sqlalchemy import create_engine, event, String, Integer, BigInteger, ForeignKey, UniqueConstraint, CheckConstraint, JSON, Text, ForeignKeyConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
-URL=os.getenv('DATABASE_URL','sqlite:///./supplymind.db')
 HOSTED_DATABASE=os.getenv('RENDER','').lower()=='true' or os.getenv('APP_ENV') in ('hosted_demo','production')
+URL=os.getenv('DATABASE_URL')
+if not URL and not HOSTED_DATABASE:
+ from .local_database import default_url
+ URL=default_url()
+URL=URL or ''
 if HOSTED_DATABASE and not URL.startswith(('postgresql://','postgresql+psycopg://')):
  raise RuntimeError('Hosted service requires an explicitly configured PostgreSQL database')
 if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)

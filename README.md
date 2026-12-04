@@ -36,14 +36,14 @@ py -3.12 -m venv .venv
 New-Item -ItemType Directory -Force .local | Out-Null
 $env:APP_ENV='development'
 $env:RENDER='false'
-$env:DATABASE_URL='sqlite:///./.local/supplymind.db'
+$env:DATABASE_URL = & .\.venv\Scripts\python.exe -m app.local_database
+if ($LASTEXITCODE -ne 0) { throw 'Select or review your existing database before continuing.' }
 $env:ENABLE_LOCAL_MODEL='false'
 $env:ENABLE_ACCOUNT_EMAIL='false'
 $env:REQUIRE_VERIFIED_EMAIL='false'
 $env:ENABLE_HOSTED_MCP='false'
 $env:ENABLE_EMBEDDED_WORKER='false'
-.\.venv\Scripts\python.exe -m alembic upgrade head
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+ .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 In a second terminal:
@@ -59,7 +59,7 @@ Linux/macOS: use Python 3.12's `python3.12 -m venv .venv`, `.venv/bin/python`, `
 
 ## Local database and integrations
 
-The default database is `.local/supplymind.db`, a persistent SQLite file. The launcher migrates it without deleting records. Back up before updating existing databases. Do not use the hosted Neon connection for local testing. For PostgreSQL features, create a dedicated local PostgreSQL database named `supplymind_local` with pgvector available and set `SUPPLYMIND_LOCAL_DATABASE_URL` privately in your terminal. Then run `scripts/start-backend.ps1 -UseLocalPostgres` (using PowerShell). Add `-EnableWorker` only with this local PostgreSQL configuration. `-EnableMcp` enables the scoped read-only endpoint. See [MCP guide](docs/MCP.md).
+New installations use `.local/supplymind.db`. Existing installations with only the older root `supplymind.db` keep using that file. If both exist, the launcher stops without changing either: select the correct one using `powershell -NoProfile -File scripts/start-backend.ps1 -DatabaseFile supplymind.db` or `-DatabaseFile .local/supplymind.db`. The launcher migrates versioned databases without deleting records; an unversioned database made by earlier create-all instructions is reused only if it already contains all required tables and columns. Older incomplete schemas require a reviewed upgrade, not a reset. Back up before updating existing databases. Do not use the hosted Neon connection for local testing. For PostgreSQL features, create a dedicated local PostgreSQL database named `supplymind_local` with pgvector available and set `SUPPLYMIND_LOCAL_DATABASE_URL` privately in your terminal. Then run `scripts/start-backend.ps1 -UseLocalPostgres` (using PowerShell). Add `-EnableWorker` only with this local PostgreSQL configuration. `-EnableMcp` enables the scoped read-only endpoint. See [MCP guide](docs/MCP.md).
 
 The default agent routing is deterministic. For an already running compatible local inference service, set `LOCAL_MODEL_URL` (loopback only), `LOCAL_CHAT_MODEL`, and optionally `LOCAL_EMBEDDING_MODEL` (768 dimensions), then start the backend with `-EnableLocalModel`. Semantic indexing/retrieval requires PostgreSQL and pgvector. Actual inference availability is not guaranteed by these settings. SMTP is disabled by the local launcher; use only authorized, securely configured test email delivery when explicitly testing the separate integration.
 
@@ -93,7 +93,7 @@ The browser suite starts its own servers and uses disposable data. Rebuild the f
 - Missing modules: rerun setup using Python 3.12 and the full requirements.
 - Frontend cannot reach API: check the readiness URL and the backend terminal. The local frontend must target port 8000.
 - Port already used: stop the conflicting local process or use matched backend/frontend port settings.
-- Sign-in issues: use one hostname, and local mode with local SQLite; do not reuse cloud cookies or accounts.
+- Existing account cannot sign in: verify which local database the backend launcher selected. The older root database and the newer .local database are distinct. Do not delete either, reset passwords unnecessarily or register a duplicate account. Accounts registered on hosted Neon are not automatically present in local SQLite. Use one localhost hostname and allow session cookies. A 401 indicates credentials/session failure; 429 means temporarily rate limited; a database 503 is a service error, not a wrong password.
 - Migration failure: save the database and error; do not reset or delete it.
 - Model unavailable: confirm the local inference service and model names; the deterministic fallback is clearly identified.
 

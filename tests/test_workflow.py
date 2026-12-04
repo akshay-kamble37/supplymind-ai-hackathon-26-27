@@ -463,3 +463,27 @@ def test_hosted_database_guard():
     env={**os.environ,'APP_ENV':'hosted_demo','DATABASE_URL':'sqlite:///:memory:'}
     result=subprocess.run([sys.executable,'-c','import app.db'],env=env,capture_output=True,text=True)
     assert result.returncode!=0 and 'explicitly configured PostgreSQL' in result.stderr
+
+def test_existing_local_file_selection(tmp_path):
+    from app.local_database import select_file
+    root=tmp_path
+    assert select_file(root)==root/'.local'/'supplymind.db'
+    legacy=root/'supplymind.db';legacy.touch()
+    assert select_file(root)==legacy
+    current=root/'.local'/'supplymind.db';current.parent.mkdir();current.touch()
+    with pytest.raises(RuntimeError,match='Two local database files'):
+        select_file(root)
+    assert select_file(root,'supplymind.db')==legacy
+    assert select_file(root,'.local/supplymind.db')==current
+    assert legacy.exists() and current.exists()
+
+def test_existing_account_fresh_browser_session(setup):
+    a,f,o,root,order=setup
+    original=get(a,'/auth/me')
+    post(a,'/auth/logout')
+    with TestClient(app,client=('198.24.0.1',51000)) as fresh:
+        post(fresh,'/auth/login',{'email':original['email'].upper(),'password':PW})
+        assert get(fresh,'/auth/me')==original
+        assert get(fresh,root+'/records/orders')[0]['id']==order
+        post(fresh,'/auth/logout')
+        assert fresh.get('/api/v1/auth/me').status_code==401

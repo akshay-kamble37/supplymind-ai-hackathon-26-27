@@ -203,3 +203,6 @@ Hosted configuration reconciliation: activation initially revealed a SQLite fall
 
 ## Local handoff
 Replaced obsolete pilot README and reduced dependency file with complete localhost instructions and installation. Added Windows setup/backend/frontend launchers, isolated local database and optional local PostgreSQL/MCP/model switches, localhost default frontend API, integration-isolated tests and a Windows CI setup/readiness job. Local review checklist documents manual acceptance and safe error reporting. No credentials or hosted business data included. Latest Windows job pending.
+
+## Existing-account login correction
+Found local database path regression: old instructions used root supplymind.db, while the new launcher selected .local/supplymind.db regardless of existing accounts. Added safe discovery, explicit file selection when ambiguous, versioned migrations and read-only checks for complete unversioned local schemas; no file merge, deletion, credential change or automatic migration stamping. Both frontends now surface session/API errors instead of treating every error as signed out, and Next.js prevents initial identity checks from overwriting later authentication. Added fresh-browser login regression with existing organization and stock plus database-selection tests. No live database modifications.

@@ -2,7 +2,7 @@
 from fastapi import Depends,Query,Response,Request
 from pydantic import Field
 from sqlalchemy import select,func,delete,update
-from argon2.exceptions import VerificationError
+from argon2.exceptions import VerificationError,InvalidHashError
 from .db import *
 from .main import app,P,db,org_context,user,guard,lock_org,owned,output,audit,error,Schema,PLAN,MODELS,PH,login_cookie,digest,COOKIE
 
@@ -33,7 +33,7 @@ def profile(data:ProfileInput,u=Depends(user,scope="function"),s=Depends(db,scop
 def password(data:PasswordInput,response:Response,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
     current=s.scalar(select(User).where(User.id==u.id).with_for_update().execution_options(populate_existing=True))
     try:valid=PH.verify(current.password_hash,data.current_password)
-    except VerificationError:valid=False
+    except (VerificationError,InvalidHashError):valid=False
     if not valid:error(401,'Invalid current password')
     current.password_hash=PH.hash(data.new_password)
     s.execute(delete(LoginSession).where(LoginSession.user_id==u.id))

@@ -2,7 +2,7 @@ import os, hashlib, json, secrets, time, re, logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
+from argon2.exceptions import VerificationError,InvalidHashError
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -193,7 +193,7 @@ def register(data:Register,response:Response,s=Depends(db,scope="function")):
 def login(data:Login,response:Response,s=Depends(db,scope="function")):
  u=s.scalar(select(User).where(User.email==email(data.email)))
  try: valid=PH.verify(u.password_hash if u else DUMMY,data.password)
- except VerificationError: valid=False
+ except (VerificationError,InvalidHashError): valid=False
  if not u or not valid: error(401,'Invalid email or password')
  login_cookie(s,u,response); return {'id':u.id,'name':u.name,'email':u.email}
 @app.post('/api/v1/auth/logout')
