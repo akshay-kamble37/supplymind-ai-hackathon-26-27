@@ -102,3 +102,6 @@ Added separate React/TypeScript Next.js frontend with same-origin API rewrite, c
 
 ## Account recovery and frontend build
 Added optional SMTP SSL email verification/reset, expiring hashed single-use tokens, session revocation, request throttles, Render workspace forms, and frontend CI build. Email delivery is disabled until securely configured; demo login does not require verified email. Production guard remains. Migration 0011 adds token storage and a nullable verification column. No credentials or email sent in this session. Final tests remain outstanding.
+
+## Phase A management expansion
+Added scoped profile/password/session controls, master-record updates, membership role changes/removal, budget editing, paginated/filterable record API, reports and centralized approval reads. Tightened creation role checks. Source changes only; integration verification remains pending. SMTP and production guard unchanged.

@@ -1,0 +1,111 @@
+"""Scoped master data maintenance, reporting and account controls."""
+from fastapi import Depends,Query,Response,Request
+from pydantic import Field
+from sqlalchemy import select,func,delete
+from argon2.exceptions import VerificationError
+from .db import *
+from .main import app,P,db,org_context,user,guard,lock_org,owned,output,audit,error,Schema,PLAN,MODELS,PH,login_cookie,digest,COOKIE
+
+class ProfileInput(Schema):
+    name:str=Field(min_length=1,max_length=120)
+class PasswordInput(Schema):
+    current_password:str=Field(min_length=1,max_length=128)
+    new_password:str=Field(min_length=12,max_length=128)
+class ProductUpdate(Schema):
+    name:str=Field(min_length=1,max_length=120)
+    sku:str=Field(min_length=1,max_length=60)
+class SupplierUpdate(Schema):
+    name:str=Field(min_length=1,max_length=120)
+    active:bool
+class WarehouseUpdate(Schema):
+    name:str=Field(min_length=1,max_length=120)
+class MemberUpdate(Schema):
+    role:str
+class BudgetInput(Schema):
+    budget_paise:int=Field(ge=0,le=10**14)
+
+@app.post('/api/v1/auth/profile')
+def profile(data:ProfileInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+    u.name=data.name.strip()
+    if not u.name:error(422,'Name required')
+    return {'id':u.id,'name':u.name}
+@app.post('/api/v1/auth/change-password')
+def password(data:PasswordInput,response:Response,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+    current=s.scalar(select(User).where(User.id==u.id).with_for_update().execution_options(populate_existing=True))
+    try:valid=PH.verify(current.password_hash,data.current_password)
+    except VerificationError:valid=False
+    if not valid:error(401,'Invalid current password')
+    current.password_hash=PH.hash(data.new_password)
+    s.execute(delete(LoginSession).where(LoginSession.user_id==u.id))
+    s.execute(delete(AccountToken).where(AccountToken.user_id==u.id))
+    login_cookie(s,current,response)
+    return {'status':'password_changed','other_sessions_revoked':True}
+@app.post('/api/v1/auth/revoke-other-sessions')
+def revoke(request:Request,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+    current=digest(request.cookies.get(COOKIE,''))
+    result=s.execute(delete(LoginSession).where(LoginSession.user_id==u.id,LoginSession.token_hash!=current))
+    return {'revoked':result.rowcount}
+
+def edit(s,ctx,model,id,data,roles,action):
+    guard(ctx,roles);oid=ctx[1].org_id;lock_org(s,oid);item=owned(s,model,id,oid)
+    values=data.model_dump()
+    for key,value in values.items():
+        if isinstance(value,str):
+            value=value.strip()
+            if not value:error(422,'Empty field')
+        setattr(item,key,value)
+    s.flush();audit(s,ctx,action,{'id':id,'fields':list(values)});return output(item)
+@app.post(P+'/products/{record_id}')
+def product(record_id:str,data:ProductUpdate,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    return edit(s,ctx,Product,record_id,data,PLAN,'product.updated')
+@app.post(P+'/suppliers/{record_id}')
+def supplier(record_id:str,data:SupplierUpdate,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    return edit(s,ctx,Supplier,record_id,data,PLAN,'supplier.updated')
+@app.post(P+'/warehouses/{record_id}')
+def warehouse(record_id:str,data:WarehouseUpdate,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    return edit(s,ctx,Warehouse,record_id,data,{'admin','manager','warehouse'},'warehouse.updated')
+@app.post(P+'/budget')
+def budget(data:BudgetInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','finance'});org=lock_org(s,ctx[1].org_id)
+    if not org.demo:error(403,'Demo organization required')
+    if data.budget_paise<org.committed_paise:error(409,'Budget cannot be lower than commitments')
+    org.budget_paise=data.budget_paise;audit(s,ctx,'budget.updated',{'budget_paise':data.budget_paise});return output(org)
+@app.post(P+'/members/{member_user_id}/role')
+def role(member_user_id:str,data:MemberUpdate,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin'});oid=ctx[1].org_id;lock_org(s,oid)
+    if data.role not in {'manager','procurement','warehouse','logistics','finance','auditor'}:error(422,'Invalid staff role')
+    row=s.scalar(select(Membership).where(Membership.org_id==oid,Membership.user_id==member_user_id))
+    if not row:error(404,'Member not found')
+    if row.role=='admin' or member_user_id==ctx[0].id:error(403,'Administrator membership protected')
+    row.role=data.role;audit(s,ctx,'member.role_changed',{'member_id':row.id,'role':row.role});return output(row)
+@app.post(P+'/members/{member_user_id}/remove')
+def remove(member_user_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin'});oid=ctx[1].org_id;lock_org(s,oid)
+    row=s.scalar(select(Membership).where(Membership.org_id==oid,Membership.user_id==member_user_id))
+    if not row:error(404,'Member not found')
+    if row.role=='admin' or member_user_id==ctx[0].id:error(403,'Administrator membership protected')
+    s.delete(row);audit(s,ctx,'member.removed',{'user_id':member_user_id});return {'removed':True}
+@app.get(P+'/records-page/{kind}')
+def page(kind:str,limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=100000),q:str=Query('',max_length=120),sort:str='id',descending:bool=False,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    if kind not in MODELS:error(404,'Unknown record type')
+    if kind=='audit':guard(ctx,{'admin','auditor','manager'})
+    model=MODELS[kind];oid=ctx[1].org_id
+    cols={c.name:c for c in model.__table__.columns}
+    if sort not in cols or sort not in {'id','name','sku','code','status','created_at','at','quantity','lead_days'}:error(422,'Unsupported sort')
+    stmt=select(model).where(model.org_id==oid)
+    from sqlalchemy import or_,String
+    searchable=[c for c in cols.values() if isinstance(c.type,String) and c.name in {'name','sku','code','status','kind','customer'}]
+    if q and searchable:stmt=stmt.where(or_(*[c.icontains(q,autoescape=True) for c in searchable]))
+    total=s.scalar(select(func.count()).select_from(stmt.subquery()))
+    col=cols[sort];stmt=stmt.order_by(col.desc() if descending else col.asc(),model.id).offset(offset).limit(limit)
+    return {'items':[output(x) for x in s.scalars(stmt)],'total':total,'offset':offset,'limit':limit}
+@app.get(P+'/reports/summary')
+def report(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id;org=s.get(Organization,oid)
+    def counts(model,column):
+        return {str(k):v for k,v in s.execute(select(column,func.count()).where(model.org_id==oid).group_by(column))}
+    return {'orders_by_status':counts(Order,Order.status),'disruptions_by_status':counts(Disruption,Disruption.status),'plans_by_status':counts(Plan,Plan.status),'shipments_by_status':counts(Shipment,Shipment.status),'inventory_units':s.scalar(select(func.coalesce(func.sum(Stock.quantity),0)).where(Stock.org_id==oid)),'reserved_units':s.scalar(select(func.coalesce(func.sum(Stock.reserved),0)).where(Stock.org_id==oid)),'budget_paise':org.budget_paise,'committed_paise':org.committed_paise,'remaining_paise':org.budget_paise-org.committed_paise}
+@app.get(P+'/approvals')
+def approvals(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
+    return {'recovery_plans':[output(x) for x in s.scalars(select(Plan).where(Plan.org_id==oid,Plan.status.in_(['AWAITING_APPROVAL','APPROVED'])))],'operations':[output(x) for x in s.scalars(select(BusinessOperation).where(BusinessOperation.org_id==oid,BusinessOperation.status.in_(['AWAITING_APPROVAL','APPROVED'])))]}

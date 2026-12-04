@@ -17,6 +17,7 @@ LIMITS = {
     '/api/v1/auth/request-password-reset': (4, 600),
     '/api/v1/auth/verify-email': (10, 600),
     '/api/v1/auth/reset-password': (10, 600),
+    '/api/v1/auth/change-password': (10, 600),
 }
 
 def consume(path: str, peer: str) -> tuple[bool, int]:

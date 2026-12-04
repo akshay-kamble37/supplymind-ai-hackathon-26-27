@@ -159,11 +159,11 @@ def accept(data:TokenInput,u=Depends(user,scope="function"),s=Depends(db,scope="
 def create(s,ctx,model,data,action):
  guard(ctx,WRITE); oid=ctx[1].org_id; lock_org(s,oid); obj=model(org_id=oid,**data); s.add(obj); s.flush(); audit(s,ctx,action,{'id':obj.id}); return output(obj)
 @app.post(P+'/products')
-def product(data:ProductInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): return create(s,ctx,Product,data.model_dump(),'product.created')
+def product(data:ProductInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): guard(ctx,PLAN); return create(s,ctx,Product,data.model_dump(),'product.created')
 @app.post(P+'/warehouses')
-def warehouse(data:NameInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): return create(s,ctx,Warehouse,data.model_dump(),'warehouse.created')
+def warehouse(data:NameInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): guard(ctx,{'admin','manager','warehouse'}); return create(s,ctx,Warehouse,data.model_dump(),'warehouse.created')
 @app.post(P+'/suppliers')
-def supplier(data:NameInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): return create(s,ctx,Supplier,data.model_dump(),'supplier.created')
+def supplier(data:NameInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): guard(ctx,PLAN); return create(s,ctx,Supplier,data.model_dump(),'supplier.created')
 @app.post(P+'/inventory')
 def stock(data:StockInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,{'admin','warehouse','manager'}); oid=ctx[1].org_id; lock_org(s,oid); owned(s,Product,data.product_id,oid); owned(s,Warehouse,data.warehouse_id,oid)
@@ -330,3 +330,5 @@ from . import action_gateway
 from . import workflow_jobs,extended_seed
 
 from . import account_recovery
+
+from . import management
