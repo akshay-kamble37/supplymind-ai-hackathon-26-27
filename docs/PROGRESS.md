@@ -55,3 +55,9 @@ Create a new dedicated GitHub repository; finish M02–M03 using isolated Neon/P
 ## M03 continuation — auth request controls
 
 Added persistent fixed-window registration/login throttling with an independent committed transaction (failed passwords cannot roll back counters), atomic PostgreSQL/SQLite upsert and a test for cross-session persistence and ignoring untrusted forwarded headers. Limits are per ASGI peer address, not per account; trusted reverse-proxy configuration, account-level controls, scheduled expiry cleanup, email ownership verification and password recovery remain release gates. CI verification pending. Production startup guard unchanged.
+
+## M02 hosted Neon initialization — 2026-12-04
+
+- User-provisioned dedicated Neon project `supplumind-ai`, project ID `raspy-grass-35826832`, default `main` branch, database `neondb`, PostgreSQL 18.7. Connector query succeeded; original public schema empty.
+- Initialized using SQL translated from the verified migration definitions 0001_initial, 0002_vector and 0003_auth_limits in one guarded transaction through the Neon connector (not an Alembic CLI invocation). Stamped alembic_version only within the successful schema transaction. Verified 18 application tables plus version table, 32 foreign keys, 5 check constraints, 9 unique constraints, vector extension 0.8.7 and vector distance test returning 0. No user or organization data inserted.
+- CI run 47267129657 completed successfully on SQLite and PostgreSQL. The database URL was not committed. Hosted application connectivity via a deployed runtime, email verification, password reset and public deployment remain unverified; production guard unchanged. Rotate any credentials disclosed outside secret configuration before deployment.
