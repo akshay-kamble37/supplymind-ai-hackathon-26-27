@@ -730,3 +730,22 @@ def test_native_graph_checkpoint_resume():
     assert final[:1]==events and [e['tool'] for e in final]==selected
     assert finished['checkpoints']
     with pytest.raises(ValueError):JobSaver('test-native',restored).get_tuple({'configurable':{'thread_id':'other'}})
+
+
+def test_on_demand_drain_preserves_scope_and_approval(setup):
+    a,f,o,root,order=setup
+    job_id=post(a,root+'/workflow-jobs/enqueue')['queued'][0]
+    url=root+'/workflow-jobs/'+job_id
+    post(o,url+'/drain',expected=404)
+    post(f,url+'/drain',expected=403)
+    first=post(a,url+'/drain')
+    assert first['steps_completed']>0
+    for _ in range(first['steps_total']):
+        if first['status']=='COMPLETED':break
+        first=post(a,url+'/drain')
+    assert first['status']=='COMPLETED'
+    assert first['steps_completed']==first['steps_total']
+    assert post(a,url+'/drain')['run_id']==first['run_id']
+    assert get(a,url+'/progress')['steps_completed']==first['steps_total']
+    assert get(a,root+'/dashboard')['committed_paise']==0
+    assert post(a,root+'/agent-runs/'+first['run_id']+'/request-approval')['status']=='AWAITING_APPROVAL'
