@@ -570,3 +570,24 @@ def test_queue_beyond_first_hundred_orders(setup):
             s.add(Order(org_id=oid,customer=source.customer,customer_id=source.customer_id,product_id=source.product_id,quantity=1,deadline_days=3,id=f'00000000-0000-0000-0000-{i:012d}'))
     queued=post(a,root+'/workflow-jobs/enqueue')['queued']
     assert len(queued)==1
+
+def test_portfolio_shared_transport_and_atomic_execution(setup):
+    a,f,o,root,order=setup
+    existing=get(a,root+'/records/orders')[0]
+    other=post(a,root+'/orders',{'customer_id':existing['customer_id'],'product_id':existing['product_id'],'quantity':10,'deadline_days':existing['deadline_days']})
+    ids=[order,other['id']]
+    post(a,root+'/transport-providers',{'name':'Shared limited carrier','capacity':200,'cost_paise':10000,'lead_days':1},201)
+    assert post(a,root+'/portfolio/integrated',{'order_ids':ids})['status']=='INFEASIBLE'
+    post(a,root+'/transport-providers',{'name':'Second carrier','capacity':10,'cost_paise':5000,'lead_days':1},201)
+    result=post(a,root+'/portfolio/integrated',{'order_ids':ids})
+    assert len(result['plans'])==2
+    assert len({x['candidate']['carrier_id'] for x in result['plans']})==2
+    req=post(a,root+'/portfolio/propose',{'order_ids':ids,'source_fingerprint':result['source_fingerprint'],'request_key':'portfolio-test-execute'},201)
+    url=root+'/operations/'+req['id']
+    post(a,url+'/execute',expected=409);post(a,url+'/approve',expected=403);post(f,url+'/approve')
+    execution=post(a,url+'/execute')
+    assert execution['status']=='EXECUTED' and execution['result']['verified']
+    assert len(execution['result']['plans'])==2
+    assert post(a,url+'/execute')['result']==execution['result']
+    assert get(a,root+'/dashboard')['committed_paise']==execution['result']['total_cost_paise']
+    assert len(get(a,root+'/records/shipment_schedules'))==2

@@ -455,4 +455,4 @@ from . import memory
 
 from . import mcp_credentials
 
-from . import monitoring,incidents
+from . import monitoring,incidents,portfolio

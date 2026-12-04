@@ -126,6 +126,9 @@ def propose(data:OperationInput,ctx=Depends(org_context,scope="function"),s=Depe
 def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id; org=lock_org(s,oid); op=owned(s,BusinessOperation,operation_id,oid)
     if not org.demo: error(403,'Demonstration organizations only')
+    if op.kind=='PORTFOLIO_RECOVERY':
+        from .portfolio import decide as decide_portfolio
+        return decide_portfolio(op,decision,ctx,s)
     action=op.payload['action']; kind=op.kind
     if kind not in ROLES_BY_KIND:error(422,'Use the correct operation workflow')
     if decision!='execute':
