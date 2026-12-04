@@ -223,7 +223,14 @@ def test_native_mcp_scope(setup,monkeypatch):
         names={x['name'] for x in listed}
         assert 'get_inventory' in names and 'execute_recovery_plan' not in names
         result=rpc('tools/call',{'name':'detect_stock_shortage','arguments':{'order_id':order}}).json()['result']
-        assert not result.get('isError') and result['structuredContent']['shortage']==80,result
+        assert not result.get('isError'),result
+        import json
+        evidence=result.get('structuredContent')
+        if evidence is None:
+            evidence=json.loads(result['content'][0]['text'])
+        # The business service returns a trace envelope, not a naked quantity.
+        if 'tool' not in evidence and isinstance(evidence.get('result'),dict):evidence=evidence['result']
+        assert evidence['tool']=='detect_stock_shortage' and evidence['result']['shortage']==80 and evidence['trace_id'],evidence
         assert client.post('/mcp/',json={'jsonrpc':'2.0','id':2,'method':'tools/list'},headers={**headers,'Origin':'https://untrusted.example.test'}).status_code==403
         post(a,root+'/mcp-credentials/'+credential['credential']['id']+'/revoke')
         assert rpc('tools/list').status_code==401

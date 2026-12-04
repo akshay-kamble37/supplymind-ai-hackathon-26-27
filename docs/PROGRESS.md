@@ -156,3 +156,5 @@ Implemented optional native stateless Streamable HTTP with the Python MCP SDK, o
 
 ## Phase A integrated planning
 Added bounded per-carrier integer optimization with per-request minimum order quantities, cost/time/risk objectives, independently checked quantities, capacity, deadline and combined budget, ranked carrier-specific alternatives and mandatory tool integration. Risk is an explicit proxy from recorded late/quality observations, not a forecast. Analysis-only candidates are not auto-executed or persisted as approved plans. Added disposable integrated-planning and native MCP protocol regressions; tests pending.
+
+Connected integrated planning to both frontends, allowing cost/time/risk selection and a per-run minimum-quantity override. Corrected native MCP regression to validate actual returned trace evidence in either JSON structured content or textual JSON. Initial integrated-planning test passed; native MCP response-shape assertion required correction. No hosted runtime toggles changed.
