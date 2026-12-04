@@ -72,3 +72,6 @@ Added operational records, transfer and receipt approvals, internal procurement 
 
 ## Implementation-first M05–M10 batch
 21 registered read-only tools, Gemini opt-in selection, LangGraph supervisor and eight specialist worker nodes, persisted agent-run traces, isolated SimPy scenarios and a NetworkX order graph with basic UI. Not nine independent LLM agents, full checkpoint/resume, 50 tools, validated regional language support, or full digital twin. Final integration testing deferred. Live model disabled by default; no real financial commitments. Dependencies and runtime deployment not verified.
+
+## Implementation-first optimization and knowledge
+Added an opt-in OR-Tools CP-SAT solver for the existing single-SKU contract; linear solver remains default. Added tenant-scoped text knowledge ingestion, duplicate detection, lexical search and optional Gemini embeddings with PostgreSQL pgvector distance retrieval. Text-only ingestion and unindexed vector search are current limits; no agent-grounded RAG or document lifecycle completion claimed. Migration 0006 is additive. Final tests and live provider configuration remain outstanding.

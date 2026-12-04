@@ -2,7 +2,7 @@
 Assumes zero-cost stock allocation, no transit or handling costs, and lead_days
 includes availability at the fulfillment warehouse. No live shipment estimates.
 """
-def optimize(data):
+def optimize_linear(data):
  order=data['order']; demand=order['quantity']; remaining=demand; allocations=[]
  for stock in data['stock']:
   take=min(remaining,stock['quantity']-stock['reserved'])
@@ -19,3 +19,11 @@ def optimize(data):
    purchases.append({'offer_id':offer['id'],'supplier':offer['supplier'],'quantity':take,'cost_paise':subtotal,'lead_days':offer['lead_days']})
  budget=data['budget_paise']-data['committed_paise']; feasible=remaining==0 and cost<=budget
  return {'solver':'exact single-SKU linear allocation','solver_status':'OPTIMAL' if feasible else 'INFEASIBLE','demand':demand,'available_allocated':demand-missing,'shortage':missing,'unmet':remaining,'procurement_cost_paise':cost,'budget_available_paise':budget,'allocations':allocations,'purchases':purchases,'reason':None if feasible else ('Insufficient eligible capacity' if remaining else 'Minimum procurement cost exceeds budget'),'assumptions':['Supplier lead time includes arrival at fulfillment warehouse','Inventory allocation has no incremental cost','No fixed charges, minimum order quantities, or onward transport constraints modeled'],'estimated_ready_days':max([p['lead_days'] for p in purchases],default=0)}
+
+def optimize(data):
+    import os
+    if os.getenv('OPTIMIZATION_ENGINE','linear')=='ortools':
+        from .solver import solve
+        result=solve(data)
+        if result is not None: return result
+    return optimize_linear(data)

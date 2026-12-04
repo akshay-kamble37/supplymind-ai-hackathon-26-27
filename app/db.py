@@ -182,3 +182,19 @@ class AgentRun(ID,OrgID,Base):
     status:Mapped[str]=mapped_column(String(40))
     result:Mapped[dict]=mapped_column(JSON)
     created_at:Mapped[int]=mapped_column(default=now)
+
+class KnowledgeDocument(ID,OrgID,Base):
+    __tablename__='knowledge_documents'
+    title:Mapped[str]=mapped_column(String(200))
+    content_hash:Mapped[str]=mapped_column(String(64))
+    created_by:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('org_id','content_hash'),)
+class KnowledgeChunk(ID,OrgID,Base):
+    __tablename__='knowledge_chunks'
+    document_id:Mapped[str]=mapped_column(ForeignKey('knowledge_documents.id'))
+    sequence:Mapped[int]
+    content:Mapped[str]=mapped_column(Text)
+    embedding:Mapped[list|None]=mapped_column(JSON,nullable=True)
+    embedding_model:Mapped[str|None]=mapped_column(String(120),nullable=True)
+    __table_args__=(UniqueConstraint('document_id','sequence'),)
