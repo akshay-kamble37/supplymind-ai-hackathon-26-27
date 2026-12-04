@@ -2,13 +2,20 @@ import os, tempfile
 from pathlib import Path
 # isolated test database; never use configured production database
 TEST_DIR=tempfile.TemporaryDirectory()
-os.environ['DATABASE_URL']='sqlite:///'+str(Path(TEST_DIR.name)/'tests.db')
+# Accept only a dedicated local CI database, never a deployed database.
+from urllib.parse import urlsplit
+test_url = os.environ.get('SUPPLYMIND_TEST_DATABASE_URL')
+if test_url:
+    parsed = urlsplit(test_url)
+    if parsed.scheme not in ('postgresql', 'postgresql+psycopg') or parsed.hostname not in ('localhost', '127.0.0.1') or parsed.path != '/supplymind_test':
+        raise RuntimeError('Refusing non-disposable PostgreSQL test target')
+os.environ['DATABASE_URL'] = test_url or 'sqlite:///'+str(Path(TEST_DIR.name)/'tests.db')
 os.environ['APP_ENV']='test'
 from fastapi.testclient import TestClient
 from app.main import app
 from app.optimizer import optimize
-from app.db import Session, Stock, User
-from sqlalchemy import select
+from app.db import Session, Stock, User, engine
+from sqlalchemy import select, text
 import pytest
 H={'X-SupplyMind-Request':'1'}
 PW='demonstration-password-123'
@@ -80,3 +87,24 @@ def test_concurrent_plans_cannot_overallocate(setup):
  p1=post(a,root+'/plans',{'order_id':order});p2=post(a,root+'/plans',{'order_id':other['id']});paths=[root+'/plans/'+p['id'] for p in (p1,p2)]
  for path in paths:assert post(f,path+'/approve')['status']=='APPROVED'
  assert post(a,paths[0]+'/execute')['verification']['verified'];assert post(a,paths[1]+'/execute')['plan']['status']=='STALE';assert get(a,root+'/records/inventory')[0]['reserved']==120
+
+def test_database_dialect_and_vector_extension():
+    expected = 'postgresql' if test_url else 'sqlite'
+    assert engine.dialect.name == expected
+    with Session() as s:
+        assert s.execute(text('SELECT 1')).scalar_one() == 1
+        if expected == 'postgresql':
+            assert s.execute(text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).scalar_one()
+            assert s.execute(text("SELECT '[1,2,3]'::vector <-> '[1,2,3]'::vector")).scalar_one() == 0
+
+def test_database_rejects_invalid_stock(setup):
+    from sqlalchemy.exc import IntegrityError
+    a,f,o,root,order=setup
+    stock=get(a,root+'/records/inventory')[0]
+    with Session() as s:
+        entry=s.get(Stock,stock['id'])
+        entry.reserved=entry.quantity+1
+        with pytest.raises(IntegrityError):
+            s.flush()
+        s.rollback()
+    assert get(a,root+'/records/inventory')[0]['reserved']==0

@@ -44,3 +44,10 @@ Chose email/password registration over Google OAuth to avoid external identity c
 ## Next implementation order
 
 Create a new dedicated GitHub repository; finish M02–M03 using isolated Neon/PostgreSQL, Alembic and identity security; implement full business modules and the 50-tool gateway; integrate Gemini/LangGraph with real traces and approvals; implement OR-Tools/SimPy and digital twin; complete knowledge/MCP/23 locales and Next.js migration; run full verification/security/benchmark suite; only then deploy and verify all services.
+
+## M02 continuation — 2026-12-04
+
+- Repository is initialized on main; initial CI run 47266104345 passed 11 tests.
+- Dedicated Neon creation attempted under the connected free organization; rejected because Vercel manages the organization. No Neon resources were created. Provision via the Vercel Marketplace or a separately authorized free Neon organization.
+- Added PostgreSQL 16 + pgvector disposable CI service, upgrade/downgrade/upgrade checks and full workflow suite against both SQLite and PostgreSQL. Test URL restricted to a local dedicated database; no live database credentials needed. Added database constraint and vector operation tests.
+- CI results for this change are pending until independently checked. Production remains disabled; no public deployment, live AI or external transactions enabled.
