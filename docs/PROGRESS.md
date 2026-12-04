@@ -179,3 +179,5 @@ Replaced raw travel-matrix JSON in Next.js and added the missing structured stat
 
 ## Phase A structured governed-tool forms
 Replaced raw action-tool JSON entry with typed controls derived from the registered schemas, tenant-scoped record selectors, status-filtered approval targets, automatic request keys and rupee conversion. Added browser regression for actual route creation/optimization and server-backed product search. Corrected the pagination regression's expected product-creation HTTP status. CI pending.
+
+Corrected typed action selectors to use business-record IDs except for notification recipients, which use member user IDs. This preserves the distinction between a workflow run and the user who created it.

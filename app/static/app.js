@@ -84,7 +84,7 @@ function toolOptions(name,key,lookup){
  return selected.map(r=>{let label=r.name??r.customer??r.title??r.kind??r.status??r.id;
  if(key==='stock_id')label=(lookup.products?.find(x=>x.id===r.product_id)?.name??'Product')+' · '+(lookup.warehouses?.find(x=>x.id===r.warehouse_id)?.name??'Warehouse')+' · '+(r.quantity-r.reserved)+' available';
  if(key==='offer_id'||key==='disabled_offer_id')label=(lookup.suppliers?.find(x=>x.id===r.supplier_id)?.name??'Supplier')+' · '+(lookup.products?.find(x=>x.id===r.product_id)?.name??'Product')+' · '+rupee(r.price_paise);
- return {value:String(r.user_id??r.id),label:String(label)+(r.status?' · '+r.status:'')+' · '+String(r.id??r.user_id).slice(0,8)}})
+ return {value:String(key==='recipient_id'?r.user_id:r.id),label:String(label)+(r.status?' · '+r.status:'')+' · '+String(r.id??r.user_id).slice(0,8)}})
 }
 function schemaFields(action,lookup){
  const schema=action.input_schema,fields=[];
