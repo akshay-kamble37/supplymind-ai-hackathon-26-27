@@ -406,3 +406,18 @@ def test_model_followup_and_localized_evidence(setup,monkeypatch):
     assert summary['language']=='mr' and not summary['fallback']
     assert summary['facts'][0]['values']['shortage']==80
     assert get(a,root+'/records/purchases')==[]
+
+def test_opt_in_approved_worker_resume(setup):
+    from app.worker import resume_approved
+    a,f,o,root,order=setup
+    p=post(a,root+'/plans',{'order_id':order})
+    oid=root.split('/')[-1];url=root+'/plans/'+p['id']
+    with Session.begin() as s:assert not resume_approved(s,oid,p['id'])
+    post(f,url+'/resume-policy',{'enabled':True},403)
+    assert post(a,url+'/resume-policy',{'enabled':True})['proposal']['auto_resume']
+    with Session.begin() as s:assert not resume_approved(s,oid,p['id'])
+    post(f,url+'/approve')
+    with Session.begin() as s:assert resume_approved(s,oid,p['id'])
+    assert get(a,url+'/verify')['verified']
+    with Session.begin() as s:assert not resume_approved(s,oid,p['id'])
+    assert len(get(a,root+'/records/purchases'))==1

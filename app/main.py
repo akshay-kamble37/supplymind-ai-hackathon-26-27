@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .db import *
 from .optimizer import optimize
 from .notification_service import approval_requested,status_changed
-from .auth_limits import LIMITS, consume, ACCOUNT_LIMITS, consume_account
+from .auth_limits import LIMITS, consume, ACCOUNT_LIMITS, consume_account,consume_key
 from starlette.concurrency import run_in_threadpool
 
 log=logging.getLogger('supplymind.api')
@@ -78,6 +78,17 @@ async def security(request,call_next):
    return JSONResponse({'detail':'Authentication temporarily unavailable'},503,headers={'Cache-Control':'no-store'})
   if not allowed:
    return JSONResponse({'detail':'Too many authentication requests; try again later'},429,headers={'Retry-After':str(retry_after),'Cache-Control':'no-store'})
+ # Limit expensive business operations before entering the tenant transaction.
+ if request.method=='POST' and request.url.path.startswith('/api/v1/organizations/'):
+  route=request.url.path.split('/')[5:]
+  heavy=bool(route and route[0] in {'copilot','integrated-planning','integrated-plans','portfolio','digital-simulations','knowledge','tools','action-tools','conversations','workflow-jobs'})
+  identity=request.cookies.get(COOKIE,'')
+  if identity:
+   try:
+    allowed,retry=await run_in_threadpool(consume_key,'business-heavy' if heavy else 'business-write',identity,60 if heavy else 180,60)
+   except SQLAlchemyError:
+    return JSONResponse({'detail':'Business service temporarily unavailable'},503,headers={'Cache-Control':'no-store'})
+   if not allowed:return JSONResponse({'detail':'Request limit reached; retry later'},429,headers={'Retry-After':str(retry),'Cache-Control':'no-store'})
  started=time.monotonic(); correlation=uid()
  response=await call_next(request)
  response.headers['X-Request-ID']=correlation
@@ -328,6 +339,16 @@ def sync_agent_plan(s,p):
  for run in s.scalars(select(AgentRun).where(AgentRun.org_id==p.org_id,AgentRun.order_id==p.order_id)):
   if run.result.get('plan_id')==p.id:
    run.result={**run.result,'approval_status':p.status,'execution_phase':'VERIFIED' if p.status=='VERIFIED' else 'READY_TO_EXECUTE' if p.status=='APPROVED' else p.status}
+class ResumePolicy(Schema):
+ enabled:bool
+@app.post(P+'/plans/{plan_id}/resume-policy')
+def resume_policy(plan_id:str,data:ResumePolicy,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid);p=owned(s,Plan,plan_id,oid)
+ if not org.demo or p.creator_id!=ctx[0].id:error(403,'Only the internal proposal creator can configure resumption')
+ if p.status!='AWAITING_APPROVAL' or p.expires<=now():error(409,'Configure resumption before approval')
+ p.proposal={**p.proposal,'auto_resume':data.enabled}
+ audit(s,ctx,'plan.resume_policy_updated',{'id':p.id,'enabled':data.enabled})
+ return output(p)
 @app.post(P+'/plans/{plan_id}/approve')
 def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
