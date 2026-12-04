@@ -83,6 +83,8 @@ def events(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functio
     incidents=detect(ctx,s)
     result=enqueue(ctx,s)
     result['new_disruptions']=incidents['created']
+    from .monitoring import refresh
+    result['monitoring']=refresh(s,ctx)
     for event in pending:event.status='PROCESSED';event.processed_at=now()
     return {'events_processed':len(pending),**result}
 MODELS.update({'workflow_jobs':WorkflowJob,'domain_events':DomainEvent})

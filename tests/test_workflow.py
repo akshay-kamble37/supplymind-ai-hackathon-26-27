@@ -264,3 +264,21 @@ def test_cancel_outstanding_purchase_keeps_receipts(setup):
     balance=get(a,root+'/standalone-purchases')[0]
     assert balance['status']=='PARTIALLY_RECEIVED_CLOSED' and balance['remaining_units']==0 and balance['cancelled_units']==6
     post(a,root+'/operations',{'request_key':'receipt-after-cancel','action':{'kind':'STANDALONE_RECEIPT','purchase_operation_id':purchase['id'],'stock_id':stock['id'],'quantity':1}},409)
+
+def test_monitoring_threshold_and_expiry(setup):
+    from app.db import Plan,now
+    a,f,o,root,order=setup
+    product=get(a,root+'/records/products')[0]
+    post(a,root+'/business-rules',{'product_id':product['id'],'daily_demand':50,'replenishment_days':3,'safety_stock':10,'penalty_paise_per_unit_day':0})
+    row=get(a,root+'/replenishment')[0]
+    assert row['reorder_level']==160 and row['replenishment_units']==40
+    plan=post(a,root+'/plans',{'order_id':order})
+    with Session.begin() as s:s.get(Plan,plan['id']).expires=now()-1
+    result=post(a,root+'/monitoring/refresh')
+    assert result['expired_plans']==1 and result['reorder_alerts']==1
+    assert next(x for x in get(a,root+'/records/plans') if x['id']==plan['id'])['status']=='EXPIRED'
+    count=len([n for n in get(a,root+'/notifications') if n['kind']=='INVENTORY_ALERT'])
+    assert count==1
+    assert post(a,root+'/monitoring/refresh')['expired_plans']==0
+    assert len([n for n in get(a,root+'/notifications') if n['kind']=='INVENTORY_ALERT'])==count
+    post(o,root+'/monitoring/refresh',expected=404)

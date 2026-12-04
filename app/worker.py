@@ -14,6 +14,8 @@ def tick():
     with Session() as s:
         candidate=s.scalar(select(WorkflowJob.id).where(WorkflowJob.status=='QUEUED').order_by(WorkflowJob.created_at,WorkflowJob.id).limit(1))
         event_org=s.scalar(select(DomainEvent.org_id).where(DomainEvent.status=='PENDING').order_by(DomainEvent.created_at,DomainEvent.id).limit(1))
+        expiry_org=s.scalar(select(Plan.org_id).where(Plan.status.in_(['AWAITING_APPROVAL','APPROVED']),Plan.expires<=now()).order_by(Plan.expires,Plan.id).limit(1))
+        if not expiry_org:expiry_org=s.scalar(select(BusinessOperation.org_id).where(BusinessOperation.status.in_(['AWAITING_APPROVAL','APPROVED']),BusinessOperation.created_at<=now()-86400).order_by(BusinessOperation.created_at,BusinessOperation.id).limit(1))
     if candidate:
         with Session.begin() as s:
             oid=s.scalar(select(WorkflowJob.org_id).where(WorkflowJob.id==candidate))
@@ -36,6 +38,14 @@ def tick():
             if actor and pending:events((actor,member),s)
             else:
                 for e in pending:e.status='SKIPPED';e.processed_at=now()
+    if expiry_org:
+        with Session.begin() as s:
+            org=lock_org(s,expiry_org)
+            member=s.scalar(select(Membership).where(Membership.org_id==expiry_org,Membership.role=='admin').order_by(Membership.id).limit(1))
+            actor=s.get(User,member.user_id) if member else None
+            if actor and org.demo:
+                from .monitoring import refresh
+                refresh(s,(actor,member))
     with Session.begin() as s:
         s.execute(delete(LoginSession).where(LoginSession.expires<=now()))
         s.execute(delete(AccountToken).where(AccountToken.expires<=now()-86400))

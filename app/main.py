@@ -419,3 +419,5 @@ from . import analytics
 from . import memory
 
 from . import mcp_credentials
+
+from . import monitoring

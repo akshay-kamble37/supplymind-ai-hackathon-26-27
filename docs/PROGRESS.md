@@ -167,3 +167,6 @@ Added an explicitly opt-in PostgreSQL co-located worker with graceful lifespan s
 
 ## Phase A outstanding purchase compensation
 Added separately approved cancellation of outstanding standalone purchase units, with original-price internal budget release, durable cancellation evidence, received-stock preservation, remaining-balance reconciliation and replay protection. Supplier capacity is not automatically restored because a new quote must establish availability. Both frontends expose cancellation requests. No real refund or external supplier transaction. Added disposable regression; CI pending.
+
+## Phase A operational monitoring
+Added database-derived reorder thresholds and available-unit gaps, deduplicated daily in-app alerts, administrator refresh action, expiration reconciliation of pending/approved plans and operations, linked agent state synchronization, and worker event/expiry integration. Both workspaces expose a replenishment view. Worker remains opt-in; no automatic purchasing or external notifications. Added disposable regression tests. No migration required.
