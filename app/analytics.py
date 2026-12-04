@@ -1,5 +1,6 @@
 """Read-only optimization on explicitly recorded fictional data."""
 from pydantic import Field,model_validator
+from typing import Literal
 from fastapi import Depends
 from sqlalchemy import select
 from .db import *
@@ -85,3 +86,21 @@ def portfolio(data:PortfolioInput,ctx=Depends(org_context,scope="function"),s=De
     if feasible and not verified:error(500,'Independent allocation validation failed')
     return {'solver_status':solver.status_name(status),'verified_feasible':verified,'allocations':allocations,'procurement_cost_paise':total if feasible else None,'budget_paise':budget,'scope':'multi-order shared inventory and supplier capacity; transport not committed','external_commitments':False}
 MODELS.update({'route_matrices':RouteMatrix,'supplier_performance':SupplierPerformance,'twin_snapshots':TwinSnapshot})
+
+class IntegratedInput(Schema):
+    order_id:str
+    objective:Literal['cost','time','risk']='cost'
+    minimum_order_units:dict[str,int]=Field(default_factory=dict,max_length=40)
+    @model_validator(mode='after')
+    def check_minimums(self):
+        if any(not 1<=v<=10**7 for v in self.minimum_order_units.values()):raise ValueError('Minimum quantity out of range')
+        return self
+@app.post(P+'/integrated-planning')
+def integrated_planning(data:IntegratedInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    from .main import tool_snapshot
+    from .integrated_solver import candidates
+    oid=ctx[1].org_id;lock_org(s,oid);snap=tool_snapshot(s,oid,data.order_id)
+    if not set(data.minimum_order_units).issubset({x['id'] for x in snap['offers']}):error(422,'Minimum quantity refers to an offer outside the selected order')
+    result=candidates(snap,data.minimum_order_units,data.objective)
+    audit(s,ctx,'integrated_planning.calculated',{'order_id':data.order_id,'objective':data.objective,'status':result['status'],'candidate_count':len(result['candidates'])})
+    return result

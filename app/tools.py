@@ -143,13 +143,8 @@ def supplier_risk(s):
         results.append({'offer_id':offer['id'],'supplier':offer['supplier'],'deadline_slack_days':s['order']['deadline_days']-offer['lead_days'],'active':offer['active'],'recorded_purchase_count':len(purchases),'recorded_units':sum(p['quantity'] for p in purchases),'on_time_delivery_rate':(sum(x['received_day']<=x['promised_day'] for x in s.get('supplier_performance',[]) if x['supplier_id']==offer['supplier_id'])/len([x for x in s.get('supplier_performance',[]) if x['supplier_id']==offer['supplier_id']])) if any(x['supplier_id']==offer['supplier_id'] for x in s.get('supplier_performance',[])) else None,'performance_records':len([x for x in s.get('supplier_performance',[]) if x['supplier_id']==offer['supplier_id']]),'scope':'recorded delivery observations and current lead-time constraints'})
     return {'suppliers':results}
 def integrated(s):
-    plan=optimize(s)
-    # Procurement readiness and onward transport are separate stages.
-    opts=[o for o in carriers(s)['options'] if plan['estimated_ready_days']+o['lead_days']<=s['order']['deadline_days'] and plan['procurement_cost_paise']+o['cost_paise']<=plan['budget_available_paise']]
-    if plan['solver_status']!='OPTIMAL' or not opts:
-        return {'status':'INFEASIBLE_OR_UNCONFIGURED','procurement_candidate':plan,'transport_candidates':opts,'scope':'single shipment, configured flat transport quotes'}
-    selected=min(opts,key=lambda o:(o['cost_paise'],o['lead_days'],o['id']))
-    return {'status':'FEASIBLE_CANDIDATE','procurement_candidate':plan,'transport':selected,'total_cost_paise':plan['procurement_cost_paise']+selected['cost_paise'],'estimated_days':plan['estimated_ready_days']+selected['lead_days'],'scope':'single shipment; candidate only, not approved for execution'}
+    from .integrated_solver import candidates
+    return candidates(s)
 def recovery_sim(s):
     from .intelligence import simulate_events
     return {'scenario':simulate_events(s),'scope':'current computed candidate, isolated simulation'}

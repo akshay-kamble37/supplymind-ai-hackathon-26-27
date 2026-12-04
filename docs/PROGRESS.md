@@ -153,3 +153,6 @@ Added bounded ASGI request bodies (including streamed input), account-level logi
 
 ## Phase A native MCP transport
 Implemented optional native stateless Streamable HTTP with the Python MCP SDK, one lifespan-managed transport instance, scoped bearer checks on every request and tool invocation, host allowlist, browser-origin rejection, bounded requests, per-peer and per-token throttles, registry resource and all registered read-only tools. Existing Render service can host it without a separate instance. Disabled by default pending protocol integration tests and hosting security review; no claim of live MCP deployment.
+
+## Phase A integrated planning
+Added bounded per-carrier integer optimization with per-request minimum order quantities, cost/time/risk objectives, independently checked quantities, capacity, deadline and combined budget, ranked carrier-specific alternatives and mandatory tool integration. Risk is an explicit proxy from recorded late/quality observations, not a forecast. Analysis-only candidates are not auto-executed or persisted as approved plans. Added disposable integrated-planning and native MCP protocol regressions; tests pending.

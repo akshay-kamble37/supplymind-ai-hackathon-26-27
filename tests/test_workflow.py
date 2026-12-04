@@ -189,3 +189,41 @@ def test_oversized_auth_request_is_rejected():
     with TestClient(app) as c:
         r=c.post('/api/v1/auth/login',json={'email':'size@example.test','password':'x'*20000},headers=H)
         assert r.status_code==413
+
+def test_integrated_procurement_and_transport(setup):
+    a,f,o,root,order=setup
+    post(a,root+'/transport-providers',{'name':'Local test carrier','capacity':200,'cost_paise':10000,'lead_days':1},201)
+    r=post(a,root+'/integrated-planning',{'order_id':order,'objective':'cost'})
+    assert r['status']=='FEASIBLE_CANDIDATE'
+    candidate=r['candidates'][0]
+    assert candidate['verified_feasible'] and candidate['arrival_days']==3
+    assert candidate['total_cost_paise']==268010000
+    assert candidate['purchases'][0]['supplier']=='Supplier B'
+    offer=candidate['purchases'][0]['offer_id']
+    # Exact demand: minimum 101 exceeds the recorded offer capacity of 100.
+    invalid=post(a,root+'/integrated-planning',{'order_id':order,'minimum_order_units':{offer:101}})
+    assert invalid['status']=='INFEASIBLE'
+    assert get(a,root+'/records/purchases')==[]
+
+def test_native_mcp_scope(setup,monkeypatch):
+    a,f,o,root,order=setup
+    credential=post(a,root+'/mcp-credentials',{'name':'Local MCP test','lifetime_minutes':10},201)
+    monkeypatch.setenv('ENABLE_HOSTED_MCP','true')
+    with TestClient(app) as client:
+        headers={'Accept':'application/json, text/event-stream','Content-Type':'application/json','Authorization':'Bearer '+credential['token']}
+        def rpc(method,params=None,id=1,auth=True):
+            body={'jsonrpc':'2.0','id':id,'method':method}
+            if params is not None:body['params']=params
+            return client.post('/mcp/',json=body,headers=headers if auth else {k:v for k,v in headers.items() if k!='Authorization'})
+        assert rpc('tools/list',auth=False).status_code==401
+        init=rpc('initialize',{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'local-regression','version':'1'}})
+        assert init.status_code==200 and 'result' in init.json(),init.text
+        headers['MCP-Protocol-Version']=init.json()['result']['protocolVersion']
+        listed=rpc('tools/list').json()['result']['tools']
+        names={x['name'] for x in listed}
+        assert 'get_inventory' in names and 'execute_recovery_plan' not in names
+        result=rpc('tools/call',{'name':'detect_stock_shortage','arguments':{'order_id':order}}).json()['result']
+        assert not result.get('isError') and result['structuredContent']['shortage']==80,result
+        assert client.post('/mcp/',json={'jsonrpc':'2.0','id':2,'method':'tools/list'},headers={**headers,'Origin':'https://untrusted.example.test'}).status_code==403
+        post(a,root+'/mcp-credentials/'+credential['credential']['id']+'/revoke')
+        assert rpc('tools/list').status_code==401
