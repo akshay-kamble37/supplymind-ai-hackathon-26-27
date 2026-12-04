@@ -421,3 +421,37 @@ def test_opt_in_approved_worker_resume(setup):
     assert get(a,url+'/verify')['verified']
     with Session.begin() as s:assert not resume_approved(s,oid,p['id'])
     assert len(get(a,root+'/records/purchases'))==1
+
+def test_email_tls_token_and_replay(setup,monkeypatch):
+    from app import account_recovery
+    import ssl
+    a,f,o,root,order=setup
+    sent=[]
+    for key,value in {'ENABLE_ACCOUNT_EMAIL':'true','SMTP_HOST':'smtp.example.test','SMTP_PORT':'2525','SMTP_SECURITY':'starttls','SMTP_USER':'test','SMTP_PASSWORD':'fixture-only','SMTP_FROM':'service@example.test'}.items():monkeypatch.setenv(key,value)
+    class Mail:
+        def __init__(self,host,port,timeout):
+            assert host=='smtp.example.test' and port==2525
+            self.secure=False
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def ehlo(self):pass
+        def starttls(self,context):
+            assert context.check_hostname and context.verify_mode==ssl.CERT_REQUIRED
+            self.secure=True
+        def login(self,*args):assert self.secure
+        def send_message(self,message):
+            assert self.secure
+            sent.append(message.get_content())
+            return {}
+    monkeypatch.setattr(account_recovery.smtplib,'SMTP',Mail)
+    response=post(a,'/auth/request-verification')
+    assert response=={'status':'request_processed'} and len(sent)==1
+    token=sent[0].split('\n\n')[1].strip()
+    assert post(a,'/auth/verify-email',{'token':token})['status']=='email_verified'
+    post(a,'/auth/verify-email',{'token':token},400)
+
+def test_hosted_database_guard():
+    import subprocess,sys
+    env={**os.environ,'APP_ENV':'hosted_demo','DATABASE_URL':'sqlite:///:memory:'}
+    result=subprocess.run([sys.executable,'-c','import app.db'],env=env,capture_output=True,text=True)
+    assert result.returncode!=0 and 'explicitly configured PostgreSQL' in result.stderr

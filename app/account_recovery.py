@@ -13,6 +13,26 @@ class ResetInput(TokenInput):
     password:str=Field(min_length=12,max_length=128)
 def configured():
     return os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()=='true' and all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))
+def send_secure(message):
+    mode=os.getenv('SMTP_SECURITY','implicit_tls')
+    context=ssl.create_default_context()
+    host=os.environ['SMTP_HOST']
+    port=int(os.getenv('SMTP_PORT','465'))
+    if not 1<=port<=65535:raise ValueError('Invalid email port')
+    if mode=='implicit_tls':
+        connection=smtplib.SMTP_SSL(host,port,timeout=8,context=context)
+    elif mode=='starttls':
+        connection=smtplib.SMTP(host,port,timeout=8)
+    else:raise ValueError('Unsupported email security mode')
+    with connection as client:
+        if mode=='starttls':
+            client.ehlo()
+            client.starttls(context=context)
+            client.ehlo()
+        client.login(os.environ['SMTP_USER'],os.environ['SMTP_PASSWORD'])
+        refused=client.send_message(message)
+        if refused:raise smtplib.SMTPRecipientsRefused(refused)
+
 def issue(s,u,purpose):
     token=secrets.token_urlsafe(32)
     # Lock account to serialize requests and token consumption.
@@ -26,8 +46,7 @@ def issue(s,u,purpose):
     message['Subject']='SupplyMind account verification' if purpose=='VERIFY_EMAIL' else 'SupplyMind password reset'
     message.set_content('Your requested SupplyMind account code is:\n\n'+token+'\n\nEnter this code in the account form. It expires in 15 minutes. If you did not request this, ignore this message. Never share the code.')
     try:
-        with smtplib.SMTP_SSL(os.environ['SMTP_HOST'],int(os.getenv('SMTP_PORT','465')),timeout=8,context=ssl.create_default_context()) as smtp:
-            smtp.login(os.environ['SMTP_USER'],os.environ['SMTP_PASSWORD']);smtp.send_message(message)
+        send_secure(message)
     except (OSError,ValueError,smtplib.SMTPException):
         log.warning('Account email delivery failed')
         # Invalidate this token on delivery failure, do not expose the address or secret.

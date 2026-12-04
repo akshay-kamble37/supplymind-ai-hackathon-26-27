@@ -178,13 +178,14 @@ class ScenarioInput(Schema): order_id:str; quantity:int|None=Field(default=None,
 @app.get('/api/v1/health/live')
 def live(): return {'status':'ok','version':'0.1.0'}
 @app.get('/api/v1/health/ready')
-def ready(s=Depends(db,scope="function")):
+def ready(request:Request,s=Depends(db,scope="function")):
  s.execute(text('SELECT 1'))
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
   if revision!='0017_receipts': error(503,'Database schema upgrade required')
- return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
+ worker=getattr(request.app.state,'worker_status',None)
+ return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo','worker_state':worker.get('state') if worker else 'DISABLED','mcp_active':any(getattr(route,'path',None)=='/mcp' for route in request.app.router.routes)}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
  u=User(email=email(data.email),name=data.name,password_hash=PH.hash(data.password)); s.add(u); s.flush(); login_cookie(s,u,response); return {'id':u.id,'name':u.name,'email':u.email}
