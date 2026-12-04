@@ -11,7 +11,8 @@ URL=URL or ''
 if HOSTED_DATABASE and not URL.startswith(('postgresql://','postgresql+psycopg://')):
  raise RuntimeError('Hosted service requires an explicitly configured PostgreSQL database')
 if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)
-engine=create_engine(URL, pool_pre_ping=True, connect_args={'check_same_thread':False} if URL.startswith('sqlite') else {})
+from .database_transport import connect_options
+engine=create_engine(URL, pool_pre_ping=True, hide_parameters=True, connect_args=connect_options(URL,HOSTED_DATABASE))
 if URL.startswith('sqlite'):
  @event.listens_for(engine,'connect')
  def fk(conn,_):

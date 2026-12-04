@@ -527,3 +527,17 @@ engine.dispose()
 """
     second=subprocess.run([sys.executable,'-c',login],env=env,capture_output=True,text=True,timeout=60)
     assert second.returncode==0,second.stderr
+
+def test_hosted_database_transport_preserves_certificate_verification(monkeypatch):
+    from app.database_transport import connect_options
+    monkeypatch.delenv('PGSSLROOTCERT',raising=False)
+    # Fixture URI only; never connect to this host.
+    url='postgresql+psycopg://local-fixture@db.example.test/test?sslmode=require'
+    assert connect_options(url,True)=={'sslmode':'verify-full','sslrootcert':'system','connect_timeout':8}
+    monkeypatch.setenv('PGSSLROOTCERT','/configured/ca.pem')
+    assert connect_options(url,True)['sslrootcert']=='/configured/ca.pem'
+    assert connect_options(url+'&sslrootcert=%2Fprovider%2Fca.pem',True)['sslrootcert']=='/provider/ca.pem'
+    assert connect_options(url,False)=={}
+    assert connect_options('sqlite:///:memory:',False)=={'check_same_thread':False}
+    with pytest.raises(RuntimeError,match='requires PostgreSQL'):
+        connect_options('sqlite:///:memory:',True)
