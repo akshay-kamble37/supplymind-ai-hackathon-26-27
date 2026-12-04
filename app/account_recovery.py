@@ -5,17 +5,14 @@ from fastapi import Depends
 from pydantic import Field
 from sqlalchemy import select,delete,update
 from .db import AccountToken,LoginSession,User,McpCredential,now
-from .main import app,db,user,email,digest,error,Schema,PH,TokenInput
+from .main import app,db,user,email,digest,error,Schema,PH,TokenInput,account_email_configured
 log=logging.getLogger(__name__)
 class EmailInput(Schema):
     email:str=Field(max_length=254)
 class ResetInput(TokenInput):
     password:str=Field(min_length=12,max_length=128)
 def configured():
-    if os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()!='true':return False
-    provider=os.getenv('ACCOUNT_EMAIL_PROVIDER','smtp')
-    if provider=='resend':return all(os.getenv(x) for x in ('RESEND_API_KEY','SMTP_FROM'))
-    return provider=='smtp' and all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))
+    return account_email_configured()
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
