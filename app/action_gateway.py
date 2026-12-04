@@ -30,6 +30,11 @@ def approved_operation(data,ctx,s,kind):
     if op.kind!=kind: error(422,'Operation kind does not match tool')
     return decide(data.operation_id,'execute',ctx,s)
 
+def receive_any(data,ctx,s):
+    op=owned(s,BusinessOperation,data.operation_id,ctx[1].org_id)
+    if op.kind not in ('RECEIPT','PURCHASE_RECEIPT','STANDALONE_RECEIPT'):error(422,'Receipt operation required')
+    return decide(data.operation_id,'execute',ctx,s)
+
 def draft_purchase(data,ctx,s):
     return propose(OperationInput(request_key=data.request_key,action=Procurement(kind='PROCUREMENT_DRAFT',offer_id=data.offer_id,quantity=data.quantity)),ctx,s)
 
@@ -46,7 +51,7 @@ ACTIONS={
  'execute_recovery_plan':(PlanRef,PLAN,'Execute an approved recovery plan with fresh constraint checks',lambda d,c,s:execute(d.plan_id,c,s)),
  'verify_execution':(PlanRef,None,'Read and compare persisted recovery transaction evidence',lambda d,c,s:verification(d.plan_id,c,s)),
  'transfer_inventory':(OperationRef,ROLES_BY_KIND['TRANSFER'],'Execute an approved transfer operation',lambda d,c,s:approved_operation(d,c,s,'TRANSFER')),
- 'receive_inventory':(OperationRef,ROLES_BY_KIND['RECEIPT'],'Execute an approved goods receipt',lambda d,c,s:approved_operation(d,c,s,'RECEIPT')),
+ 'receive_inventory':(OperationRef,ROLES_BY_KIND['RECEIPT'],'Execute an approved goods receipt',lambda d,c,s:receive_any(d,c,s)),
  'create_purchase_order':(PurchaseDraft,PLAN,'Persist an internal procurement draft awaiting approval',draft_purchase),
  'submit_purchase_order':(OperationRef,PLAN,'Execute an approved internal procurement commitment; no external order is sent',lambda d,c,s:approved_operation(d,c,s,'PROCUREMENT_DRAFT')),
  'update_shipment_status':(OperationRef,ROLES_BY_KIND['SHIPMENT_STATUS'],'Apply an approved recorded shipment status transition',lambda d,c,s:approved_operation(d,c,s,'SHIPMENT_STATUS')),

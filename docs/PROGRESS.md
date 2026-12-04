@@ -142,3 +142,6 @@ Added CI Chromium regression coverage for both local Render-style and Next.js in
 
 ## Phase A frontend follow-through
 Explicit accessible field labels on both interfaces; omitted optional blank values from static form payloads; named product/warehouse stock columns and inventory selection labels; connected budget and account controls. Addresses the failing product-select locator; browser rerun required to establish the fix.
+
+## Phase A procurement reconciliation and governance
+Standalone internal procurement commitments now expose outstanding, partial and received quantities derived from durable approved receipt operations. Receipt execution validates product identity, outstanding units and stock limits, persists stock movements and remains idempotent. Receipt tool supports all approved receipt kinds. Existing operation approvals expire after 24 hours and execution rechecks the separate approver's membership; recovery plan rejection and verification update linked agent state. Both frontends expose receipt requests and purchase balances. No migration or external supplier dispatch. Shipment-schedule expiry and other lifecycle gaps remain.

@@ -280,6 +280,10 @@ def plan(data:PlanInput,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']})
  if p.status=='AWAITING_APPROVAL': approval_requested(s,oid,ctx[0].id,p.id,'recovery plan')
  return output(p)
+def approval_current(s,oid,approver_id,creator_id):
+ if not approver_id or approver_id==creator_id:return False
+ return s.scalar(select(Membership.id).where(Membership.org_id==oid,Membership.user_id==approver_id,Membership.role.in_(APPROVE))) is not None
+
 def sync_agent_plan(s,p):
  for run in s.scalars(select(AgentRun).where(AgentRun.org_id==p.org_id,AgentRun.order_id==p.order_id)):
   if run.result.get('plan_id')==p.id:
@@ -298,7 +302,7 @@ def reject(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,sc
  guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
  if p.creator_id==ctx[0].id: error(403,'Separate approver required')
  if p.status!='AWAITING_APPROVAL': error(409,'Plan not awaiting approval')
- p.status='REJECTED'; audit(s,ctx,'plan.rejected',{'id':p.id}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); return output(p)
+ p.status='REJECTED'; audit(s,ctx,'plan.rejected',{'id':p.id}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); sync_agent_plan(s,p); return output(p)
 def verify(s,p):
  purchases=list(s.scalars(select(Purchase).where(Purchase.org_id==p.org_id,Purchase.plan_id==p.id))); reservations=list(s.scalars(select(Reservation).where(Reservation.org_id==p.org_id,Reservation.plan_id==p.id))); shipment=s.scalar(select(Shipment).where(Shipment.org_id==p.org_id,Shipment.plan_id==p.id))
  expected_p=sorted((x['offer_id'],x['quantity'],x['cost_paise']) for x in p.proposal['purchases']); actual_p=sorted((x.offer_id,x.quantity,x.cost_paise) for x in purchases); expected_r=sorted((x['stock_id'],x['quantity']) for x in p.proposal['allocations']); actual_r=sorted((x.stock_id,x.quantity) for x in reservations)
@@ -309,7 +313,7 @@ def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  if not o.demo: error(403,'Demonstration organizations only')
  if p.status=='VERIFIED': return {'plan':output(p),'verification':verify(s,p),'replayed':True}
  if p.status!='APPROVED': error(409,'Approved plan required')
- if p.expires<=now() or p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)):
+ if p.expires<=now() or not approval_current(s,oid,p.approver_id,p.creator_id) or p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)):
   p.status='EXPIRED' if p.expires<=now() else 'STALE'; audit(s,ctx,'plan.invalidated',{'id':p.id,'status':p.status}); sync_agent_plan(s,p); return {'plan':output(p),'verification':None}
  result=p.proposal
  for a in result['allocations']:
@@ -321,7 +325,7 @@ def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
   if d.order_id==order.id: d.status='RECOVERY_PLANNED'
  s.flush(); evidence=verify(s,p)
  if not evidence['verified']: error(500,'Execution verification failed; rolled back')
- p.status='VERIFIED'; audit(s,ctx,'plan.verified',{'id':p.id,**evidence}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); return {'plan':output(p),'verification':evidence,'replayed':False}
+ p.status='VERIFIED'; audit(s,ctx,'plan.verified',{'id':p.id,**evidence}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); sync_agent_plan(s,p); return {'plan':output(p),'verification':evidence,'replayed':False}
 @app.get(P+'/plans/{plan_id}/verify')
 def verification(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  p=owned(s,Plan,plan_id,ctx[1].org_id); return verify(s,p)

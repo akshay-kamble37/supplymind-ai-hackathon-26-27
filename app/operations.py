@@ -21,6 +21,11 @@ class RecoveryReceipt(Schema):
     purchase_id:str
     stock_id:str
     quantity:int=Field(gt=0,le=10**7)
+class StandaloneReceipt(Schema):
+    kind:Literal['STANDALONE_RECEIPT']
+    purchase_operation_id:str
+    stock_id:str
+    quantity:int=Field(gt=0,le=10**7)
 class Procurement(Schema):
     kind:Literal['PROCUREMENT_DRAFT']
     offer_id:str
@@ -31,16 +36,31 @@ class Tracking(Schema):
     status:Literal['IN_TRANSIT','DELAYED','DELIVERED']
 class OperationInput(Schema):
     request_key:str=Field(min_length=8,max_length=80)
-    action:Annotated[Transfer|Receipt|RecoveryReceipt|Procurement|Tracking,Field(discriminator='kind')]
+    action:Annotated[Transfer|Receipt|RecoveryReceipt|StandaloneReceipt|Procurement|Tracking,Field(discriminator='kind')]
 class TransportInput(Schema):
     name:str=Field(min_length=1,max_length=120)
     capacity:int=Field(gt=0,le=10**7)
     cost_paise:int=Field(ge=0,le=10**14)
     lead_days:int=Field(ge=0,le=3650)
-ROLES_BY_KIND={'TRANSFER':{'admin','manager','warehouse'},'RECEIPT':{'admin','manager','warehouse'},'PURCHASE_RECEIPT':{'admin','manager','warehouse'},'PROCUREMENT_DRAFT':PLAN,'SHIPMENT_STATUS':{'admin','manager','logistics'}}
+ROLES_BY_KIND={'TRANSFER':{'admin','manager','warehouse'},'RECEIPT':{'admin','manager','warehouse'},'PURCHASE_RECEIPT':{'admin','manager','warehouse'},'STANDALONE_RECEIPT':{'admin','manager','warehouse'},'PROCUREMENT_DRAFT':PLAN,'SHIPMENT_STATUS':{'admin','manager','logistics'}}
 NEXT={'PLANNED':{'IN_TRANSIT','DELAYED'},'IN_TRANSIT':{'DELAYED','DELIVERED'},'DELAYED':{'IN_TRANSIT','DELIVERED'},'DELIVERED':set()}
+def standalone_balance(s,oid,op):
+    if op.kind!='PROCUREMENT_DRAFT' or op.status!='EXECUTED' or not op.result:
+        error(409,'Executed purchase commitment required')
+    # Existing operation rows and stock movements are the durable receipt ledger.
+    receipts=[r for r in s.scalars(select(BusinessOperation).where(BusinessOperation.org_id==oid,BusinessOperation.kind=='STANDALONE_RECEIPT',BusinessOperation.status=='EXECUTED')) if r.payload['action']['purchase_operation_id']==op.id]
+    received=sum(r.payload['action']['quantity'] for r in receipts)
+    return {'ordered_units':op.result['quantity'],'received_units':received,'remaining_units':op.result['quantity']-received,'receipt_ids':[r.id for r in receipts]}
+
 def preview(s,oid,action):
     kind=action['kind']
+    if kind=='STANDALONE_RECEIPT':
+        purchase=owned(s,BusinessOperation,action['purchase_operation_id'],oid)
+        balance=standalone_balance(s,oid,purchase)
+        stock=owned(s,Stock,action['stock_id'],oid);offer=owned(s,Offer,purchase.result['supplier_offer_id'],oid)
+        if stock.product_id!=offer.product_id:error(409,'Receiving stock must match purchased product')
+        if action['quantity']>balance['remaining_units'] or stock.quantity+action['quantity']>10**7:error(409,'Receipt exceeds outstanding quantity or stock limit')
+        return {**balance,'stock_id':stock.id,'quantity_before':stock.quantity,'reserved':stock.reserved}
     if kind=='PURCHASE_RECEIPT':
         from .reconciliation import receipt_preview
         return receipt_preview(s,oid,action)
@@ -93,6 +113,7 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
         if op.creator_id==ctx[0].id: error(403,'Separate approver required')
         if op.status!='AWAITING_APPROVAL': error(409,'Not awaiting approval')
         if decision=='reject': op.status='REJECTED'
+        elif now()>=op.created_at+86400:op.status='EXPIRED'
         else:
             if preview(s,oid,action)!=op.payload['preview']: op.status='STALE'
             else: op.status='APPROVED'; op.approver_id=ctx[0].id
@@ -100,6 +121,10 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
         guard(ctx,ROLES_BY_KIND[kind])
         if op.status=='EXECUTED': return output(op)
         if op.status!='APPROVED' or not op.approver_id: error(409,'Approved operation required')
+        from .main import approval_current
+        if now()>=op.created_at+86400 or not approval_current(s,oid,op.approver_id,op.creator_id):
+            op.status='EXPIRED' if now()>=op.created_at+86400 else 'STALE'
+            audit(s,ctx,'operation.invalidated',{'id':op.id,'status':op.status});status_changed(s,oid,op.creator_id,ctx[0].id,op.id,'operation',op.status);return output(op)
         current=preview(s,oid,action)
         if current!=op.payload['preview']: op.status='STALE'
         else:
@@ -113,6 +138,10 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
                         dest=Stock(org_id=oid,product_id=stock.product_id,warehouse_id=action['destination_warehouse_id'],quantity=0,reserved=0); s.add(dest); s.flush()
                     dest.quantity+=q; s.add(StockMovement(org_id=oid,operation_id=op.id,stock_id=dest.id,delta=q)); result['destination_stock_id']=dest.id
                 result['stock_id']=stock.id; result['quantity_after']=stock.quantity
+            elif kind=='STANDALONE_RECEIPT':
+                stock=owned(s,Stock,action['stock_id'],oid);stock.quantity+=q
+                s.add(StockMovement(org_id=oid,operation_id=op.id,stock_id=stock.id,delta=q))
+                result.update({'purchase_operation_id':action['purchase_operation_id'],'stock_id':stock.id,'received_units':q,'remaining_units':current['remaining_units']-q,'quantity_after':stock.quantity})
             elif kind=='PURCHASE_RECEIPT':
                 from .reconciliation import receive
                 result.update(receive(s,oid,action,op.id))
@@ -139,3 +168,14 @@ def detect(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functio
             d=Disruption(org_id=oid,order_id=order.id,kind='INVENTORY_SHORTAGE');s.add(d);s.flush();created.append(d.id)
     audit(s,ctx,'disruption.detected',{'ids':created});return {'created':created}
 MODELS.update({'operations':BusinessOperation,'stock_movements':StockMovement,'transport-providers':TransportProvider,'shipment_events':ShipmentEvent,'simulation_records':SimulationRecord,'purchase_receipts':PurchaseReceipt})
+
+@app.get(P+'/standalone-purchases')
+def standalone_purchases(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
+    result=[]
+    for op in s.scalars(select(BusinessOperation).where(BusinessOperation.org_id==oid,BusinessOperation.kind=='PROCUREMENT_DRAFT').order_by(BusinessOperation.created_at.desc(),BusinessOperation.id).limit(200)):
+        offer=owned(s,Offer,op.payload['action']['offer_id'],oid)
+        supplier=owned(s,Supplier,offer.supplier_id,oid);product=owned(s,Product,offer.product_id,oid)
+        balance=standalone_balance(s,oid,op) if op.status=='EXECUTED' else None
+        result.append({'id':op.id,'supplier':supplier.name,'product':product.name,'product_id':product.id,'status':('RECEIVED' if balance['remaining_units']==0 else 'PARTIALLY_RECEIVED' if balance['received_units'] else 'COMMITTED') if balance else op.status,'quantity':op.payload['action']['quantity'],'cost_paise':op.payload['preview']['cost_paise'],'received_units':balance['received_units'] if balance else 0,'remaining_units':balance['remaining_units'] if balance else None,'external_commitments':False})
+    return result
