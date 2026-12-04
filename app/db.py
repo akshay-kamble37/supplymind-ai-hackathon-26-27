@@ -135,3 +135,50 @@ class AuthRateLimit(Base):
     attempts: Mapped[int]
     expires: Mapped[int] = mapped_column(index=True)
     __table_args__ = (CheckConstraint('attempts > 0'),)
+
+class BusinessOperation(ID,OrgID,Base):
+    __tablename__='business_operations'
+    kind:Mapped[str]=mapped_column(String(40))
+    status:Mapped[str]=mapped_column(String(40))
+    payload:Mapped[dict]=mapped_column(JSON)
+    result:Mapped[dict|None]=mapped_column(JSON,nullable=True)
+    creator_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    approver_id:Mapped[str|None]=mapped_column(ForeignKey('users.id'),nullable=True)
+    created_at:Mapped[int]=mapped_column(default=now)
+    request_key:Mapped[str]=mapped_column(String(80))
+    __table_args__=(UniqueConstraint('org_id','request_key'),)
+class StockMovement(ID,OrgID,Base):
+    __tablename__='stock_movements'
+    operation_id:Mapped[str]=mapped_column(ForeignKey('business_operations.id'))
+    stock_id:Mapped[str]=mapped_column(ForeignKey('inventory.id'))
+    delta:Mapped[int]
+    at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('operation_id','stock_id'),CheckConstraint('delta <> 0'))
+class TransportProvider(ID,OrgID,Base):
+    __tablename__='transport_providers'
+    name:Mapped[str]=mapped_column(String(120))
+    capacity:Mapped[int]
+    cost_paise:Mapped[int]=mapped_column(BigInteger)
+    lead_days:Mapped[int]
+    __table_args__=(CheckConstraint('capacity > 0 AND cost_paise >= 0 AND lead_days >= 0'),UniqueConstraint('org_id','name'))
+class ShipmentEvent(ID,OrgID,Base):
+    __tablename__='shipment_events'
+    shipment_id:Mapped[str]=mapped_column(ForeignKey('shipments.id'))
+    operation_id:Mapped[str]=mapped_column(ForeignKey('business_operations.id'),unique=True)
+    status:Mapped[str]=mapped_column(String(40))
+    at:Mapped[int]=mapped_column(default=now)
+class SimulationRecord(ID,OrgID,Base):
+    __tablename__='simulation_records'
+    order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+    scenario:Mapped[dict]=mapped_column(JSON)
+    result:Mapped[dict]=mapped_column(JSON)
+    created_at:Mapped[int]=mapped_column(default=now)
+class AgentRun(ID,OrgID,Base):
+    __tablename__='agent_runs'
+    order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+    user_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    request:Mapped[str]=mapped_column(Text)
+    locale:Mapped[str]=mapped_column(String(12))
+    status:Mapped[str]=mapped_column(String(40))
+    result:Mapped[dict]=mapped_column(JSON)
+    created_at:Mapped[int]=mapped_column(default=now)

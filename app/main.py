@@ -119,7 +119,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0004_customers': error(503,'Database schema upgrade required')
+  if revision!='0005_operations': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
@@ -297,3 +297,5 @@ def tool_execute(data:ToolInput,ctx=Depends(org_context,scope="function"),s=Depe
  oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=snapshot(s,oid,data.arguments.order_id); result=fn(snap); trace=uid()
  evidence={'trace_id':trace,'tool':data.name,'agent_group':agent,'order_id':data.arguments.order_id,'snapshot_fingerprint':fingerprint(snap),'duration_ms':round((time.monotonic()-start)*1000,3),'result':result,'mode':'explicit read-only tool selection'}
  audit(s,ctx,'tool.executed',evidence); return evidence
+
+from . import operations

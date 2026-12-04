@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), status=$('status'), content=$('content');
 let me=null, org=null, page='dashboard';
-const views={dashboard:'Control tower',products:'Products',warehouses:'Warehouses',suppliers:'Suppliers',inventory:'Inventory',offers:'Supplier offers',customers:'Customers',orders:'Customer orders',disruptions:'Disruptions',plans:'Recovery & approvals',tools:'Tool console',simulations:'What-if analysis',purchases:'Purchase records',reservations:'Reservations',shipments:'Planned shipments',audit:'Audit log',team:'Team invitations'};
+const views={dashboard:'Control tower',products:'Products',warehouses:'Warehouses',suppliers:'Suppliers',inventory:'Inventory',offers:'Supplier offers',customers:'Customers',orders:'Customer orders',disruptions:'Disruptions',plans:'Recovery & approvals',tools:'Tool console',simulations:'What-if analysis',purchases:'Purchase records',reservations:'Reservations',shipments:'Planned shipments',audit:'Audit log',team:'Team invitations',operations:'Operations & approvals',stock_movements:'Stock movements','transport-providers':'Transport providers',shipment_events:'Shipment history',simulation_records:'Simulation history'};
 function node(tag,text,cls){let e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e}
 function rupee(p){return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(p/100)}
 async function api(path,data){let controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);try{let r=await fetch('/api/v1'+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-SupplyMind-Request':'1'},body:data===undefined?undefined:JSON.stringify(data),signal:controller.signal});let j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:JSON.stringify(j.detail));return j}finally{clearTimeout(timeout)}}
@@ -18,6 +18,29 @@ function form(fields,label,fn){let f=node('form',undefined,'form-grid');for(let 
 const opt=(rows,label='name')=>rows.map(r=>({value:r.id,label:r[label]}));
 async function render(){content.replaceChildren();$('heading').textContent=views[page];$('identity').textContent=me?me.name+(org?' · '+org.role:''):'';if(!org){content.append(node('p','Create a demo organization or accept an invitation using the workspace menu.'));return}if(page==='dashboard'){let d=await api(path('/dashboard'));content.append(node('p',d.organization+' · Isolated demo organization','note'));let metrics=node('div',undefined,'metrics');for(let [k,v] of Object.entries({...d.counts,budget:rupee(d.budget_paise),committed:rupee(d.committed_paise)})){let card=node('div',undefined,'metric');card.append(node('span',k),node('strong',v));metrics.append(card)}content.append(metrics);if(org.role==='admin')content.append(button('Load laptop disruption example',async()=>{await api(path('/demo-seed'),{});await render();status.textContent='Demonstration records created.'}));return}
  if(page==='team'){content.append(node('p','Create a one-time invitation for a staff email. Copy it privately; email delivery is not configured.'));content.append(form([field('email','Staff email','email'),field('role','Role','text',{options:['manager','procurement','warehouse','logistics','finance','auditor'].map(v=>({label:v,value:v}))})],'Create invitation',async d=>{let r=await api(path('/invitations'),d);status.textContent='Invitation code (valid 24 hours): '+r.token}));return}
+ if(page==='operations'){
+  const role=org.role, stocks=await records('inventory'), warehouses=await records('warehouses'), offers=await records('offers'), shipments=await records('shipments');
+  const submit=kind=>async d=>{await api(path('/operations'),{request_key:crypto.randomUUID(),action:{kind,...d}});await render()};
+  const stockOptions=stocks.map(s=>({value:s.id,label:s.id+' · '+(s.quantity-s.reserved)+' available'}));
+  if(['admin','manager','warehouse'].includes(role)){
+   content.append(node('h2','Stock transfer'),form([field('stock_id','Source stock','text',{options:stockOptions}),field('destination_warehouse_id','Destination','text',{options:opt(warehouses)}),field('quantity','Units','number',{min:1})],'Request transfer',submit('TRANSFER')));
+   content.append(node('h2','Goods receipt'),form([field('stock_id','Stock','text',{options:stockOptions}),field('quantity','Units','number',{min:1})],'Request receipt',submit('RECEIPT')));
+  }
+  if(['admin','manager','procurement'].includes(role))content.append(node('h2','Internal purchase request'),form([field('offer_id','Offer','text',{options:offers.map(o=>({value:o.id,label:o.id+' · '+rupee(o.price_paise)}))}),field('quantity','Units','number',{min:1})],'Request purchase',submit('PROCUREMENT_DRAFT')));
+  if(['admin','manager','logistics'].includes(role))content.append(node('h2','Shipment update'),form([field('shipment_id','Shipment','text',{options:shipments.map(s=>({value:s.id,label:s.id+' · '+s.status}))}),field('status','Status','text',{options:['IN_TRANSIT','DELAYED','DELIVERED'].map(v=>({value:v,label:v}))})],'Request shipment update',submit('SHIPMENT_STATUS')));
+  const roles={TRANSFER:['admin','manager','warehouse'],RECEIPT:['admin','manager','warehouse'],PROCUREMENT_DRAFT:['admin','manager','procurement'],SHIPMENT_STATUS:['admin','manager','logistics']};
+  for(const op of await records('operations')){
+   const c=node('section',undefined,'plan');c.append(node('h2',op.kind+' · '+op.status),node('pre',JSON.stringify(op.payload,null,2)));
+   if(op.status==='AWAITING_APPROVAL'&&['admin','finance'].includes(role)&&op.creator_id!==me.id)for(const action of ['approve','reject'])c.append(button(action,async()=>{await api(path('/operations/'+op.id+'/'+action),{});await render()}));
+   if(op.status==='APPROVED'&&roles[op.kind]?.includes(role))c.append(button('Execute approved internal operation',async()=>{await api(path('/operations/'+op.id+'/execute'),{});await render()}));
+   if(op.result)c.append(node('pre',JSON.stringify(op.result,null,2)));content.append(c);
+  }return;
+ }
+ if(page==='transport-providers'){
+  if(['admin','manager','logistics'].includes(org.role))content.append(form([field('name','Name'),field('capacity','Capacity','number',{min:1}),field('cost','Cost ₹','number'),field('lead_days','Lead days','number')],'Add transport provider',async d=>{d.cost_paise=d.cost*100;delete d.cost;await api(path('/transport-providers'),d);await render()}));
+  content.append(table(await records('transport-providers')));return;
+ }
+ if(page==='disruptions'&&['admin','manager','procurement'].includes(org.role))content.append(button('Detect shortages',async()=>{await api(path('/disruptions/detect'),{});await render()}));
  if(page==='customers'){
   const editable=['admin','manager','procurement'].includes(org.role);
   if(editable)content.append(form([field('name','Customer name'),field('code','Customer code')],'Create customer',async d=>{await api(path('/customers'),d);await render()}));
