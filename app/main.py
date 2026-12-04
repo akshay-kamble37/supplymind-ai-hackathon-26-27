@@ -420,18 +420,26 @@ def verification(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends
  p=owned(s,Plan,plan_id,ctx[1].org_id); return verify(s,p)
 
 # Explicit, bounded read-only tool console. Group labels are not autonomous agents.
-from .tools import REGISTRY, OrderArgs, metadata, run_read_tool
+from .tools import REGISTRY, OrderArgs, metadata, run_read_tool, FILTER_MODELS, filtered_snapshot
+from pydantic import ValidationError
 class ToolInput(Schema):
  name:str=Field(min_length=1,max_length=80)
- arguments:OrderArgs
+ arguments:dict
 @app.get(P+'/tools')
 def tool_registry(ctx=Depends(org_context,scope="function")):
  return metadata()
 @app.post(P+'/tools/execute')
 def tool_execute(data:ToolInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if data.name not in REGISTRY: error(404,'Tool not registered')
- oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=tool_snapshot(s,oid,data.arguments.order_id); result=run_read_tool(data.name,snap); trace=uid()
- evidence={'trace_id':trace,'tool':data.name,'agent_group':agent,'order_id':data.arguments.order_id,'snapshot_fingerprint':fingerprint(snap),'duration_ms':round((time.monotonic()-start)*1000,3),'result':result,'mode':'explicit read-only tool selection'}
+ try: arguments=FILTER_MODELS.get(data.name,OrderArgs).model_validate(data.arguments)
+ except ValidationError: error(422,'Invalid arguments for selected tool')
+ oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=tool_snapshot(s,oid,arguments.order_id)
+ if data.name in FILTER_MODELS:
+  if getattr(arguments,'warehouse_id',None):owned(s,Warehouse,arguments.warehouse_id,oid)
+  if getattr(arguments,'supplier_id',None):owned(s,Supplier,arguments.supplier_id,oid)
+  snap=filtered_snapshot(data.name,snap,arguments)
+ result=run_read_tool(data.name,snap); trace=uid()
+ evidence={'trace_id':trace,'tool':data.name,'agent_group':agent,'order_id':arguments.order_id,'arguments':arguments.model_dump(exclude_none=True),'snapshot_fingerprint':fingerprint(snap),'duration_ms':round((time.monotonic()-start)*1000,3),'result':result,'mode':'explicit read-only tool selection'}
  audit(s,ctx,'tool.executed',evidence); return evidence
 
 from . import operations
