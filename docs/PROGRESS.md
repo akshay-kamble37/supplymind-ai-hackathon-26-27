@@ -108,3 +108,6 @@ Added scoped profile/password/session controls, master-record updates, membershi
 
 ## Phase A durable execution
 Added transactional audit-derived domain events, checkpointed one-tool-at-a-time LangGraph job processing with durable result state and bounded retries, requester membership revalidation, explicit event dispatch endpoint, and opt-in standalone PostgreSQL worker with expiry cleanup. Worker only performs read-only analysis, never financial actions; no worker deployed. Checkpoints are application-managed, not native LangGraph checkpointer. Migration 0012 requires deployment reconciliation; no comprehensive testing claimed.
+
+## Phase A optimization and analytical evidence
+Added recorded supplier performance observations, exact small-instance multi-stop route calculation from a configured matrix, joint multi-order CP-SAT allocation with shared stock/offer/budget constraints and independent feasibility checks, versioned twin snapshots, warehouse unavailability and modeled transport delay scenarios. Migration 0013 additive. These remain analytical candidates, not actual carrier dispatch or integrated multi-order execution. Source only; no comprehensive tests claimed.

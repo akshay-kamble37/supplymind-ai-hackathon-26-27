@@ -21,6 +21,8 @@ class SimulationInput(Schema):
  deadline_days:int|None=Field(default=None,gt=0,le=3650)
  supplier_delay_days:int=Field(default=0,ge=0,le=365)
  disabled_offer_id:str|None=None
+ disabled_warehouse_id:str|None=None
+ transport_delay_days:int=Field(default=0,ge=0,le=365)
  budget_paise:int|None=Field(default=None,ge=0,le=10**14)
 def gemini(prompt):
  key=os.getenv('GEMINI_API_KEY')
@@ -86,9 +88,12 @@ def simulation(data:SimulationInput,ctx=Depends(org_context,scope="function"),s=
  if data.deadline_days is not None: alt['order']['deadline_days']=data.deadline_days
  if data.budget_paise is not None: alt['budget_paise']=data.budget_paise
  if data.disabled_offer_id and not any(o['id']==data.disabled_offer_id for o in alt['offers']): error(404,'Offer not found')
+ if data.disabled_warehouse_id:
+  owned(s,Warehouse,data.disabled_warehouse_id,oid)
+  alt['stock']=[x for x in alt['stock'] if x['warehouse_id']!=data.disabled_warehouse_id]
  for offer in alt['offers']:
   if offer['id']==data.disabled_offer_id: offer['active']=False
-  offer['lead_days']+=data.supplier_delay_days
+  offer['lead_days']+=data.supplier_delay_days+data.transport_delay_days
  try: result={'baseline':simulate_events(snap),'scenario':simulate_events(alt)}
  except ImportError: error(503,'Simulation engine unavailable')
  row=SimulationRecord(org_id=oid,order_id=data.order_id,scenario=data.model_dump(),result=result);s.add(row);s.flush();audit(s,ctx,'simulation.created',{'id':row.id});return output(row)

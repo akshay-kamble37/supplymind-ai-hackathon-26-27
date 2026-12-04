@@ -123,7 +123,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0012_domain_events': error(503,'Database schema upgrade required')
+  if revision!='0013_analytics': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
@@ -319,6 +319,8 @@ def tool_snapshot(s,oid,order_id):
  rule=s.scalar(select(BusinessRule).where(BusinessRule.org_id==oid,BusinessRule.product_id==snap['order']['product_id']))
  snap['business_rule']=output(rule) if rule else None
  offer_ids=[o['id'] for o in snap['offers']]
+ snap['supplier_performance']=[output(x) for x in rows(s,SupplierPerformance,oid) if x.supplier_id in {o['supplier_id'] for o in snap['offers']}]
+ snap['route_matrices']=[output(x) for x in rows(s,RouteMatrix,oid)][-10:]
  snap['supplier_purchase_history']=[output(p) for p in s.scalars(select(Purchase).where(Purchase.org_id==oid,Purchase.offer_id.in_(offer_ids))).all()]
  return snap
 from . import intelligence
@@ -335,3 +337,5 @@ from . import workflow_jobs,extended_seed
 from . import account_recovery
 
 from . import management
+
+from . import analytics

@@ -283,3 +283,27 @@ class DomainEvent(ID,OrgID,Base):
     created_at:Mapped[int]=mapped_column(default=now)
     processed_at:Mapped[int|None]=mapped_column(nullable=True)
     __table_args__=(CheckConstraint("status IN ('PENDING','PROCESSED','SKIPPED')"),)
+
+class RouteMatrix(ID,OrgID,Base):
+    __tablename__='route_matrices'
+    name:Mapped[str]=mapped_column(String(120))
+    matrix:Mapped[dict]=mapped_column(JSON)
+    creator_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    created_at:Mapped[int]=mapped_column(default=now)
+class SupplierPerformance(ID,OrgID,Base):
+    __tablename__='supplier_performance'
+    supplier_id:Mapped[str]=mapped_column(ForeignKey('suppliers.id'))
+    promised_day:Mapped[int]
+    received_day:Mapped[int]
+    ordered_units:Mapped[int]
+    accepted_units:Mapped[int]
+    reference:Mapped[str]=mapped_column(String(100))
+    __table_args__=(UniqueConstraint('org_id','supplier_id','reference'),CheckConstraint('promised_day >= 0 AND received_day >= 0 AND ordered_units > 0 AND accepted_units >= 0 AND accepted_units <= ordered_units'))
+class TwinSnapshot(ID,OrgID,Base):
+    __tablename__='twin_snapshots'
+    order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+    snapshot_hash:Mapped[str]=mapped_column(String(64))
+    graph:Mapped[dict]=mapped_column(JSON)
+    source:Mapped[dict]=mapped_column(JSON)
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('org_id','order_id','snapshot_hash'),)

@@ -140,7 +140,7 @@ def supplier_risk(s):
     results=[]
     for offer in s['offers']:
         purchases=[p for p in s.get('supplier_purchase_history',[]) if p['offer_id']==offer['id']]
-        results.append({'offer_id':offer['id'],'supplier':offer['supplier'],'deadline_slack_days':s['order']['deadline_days']-offer['lead_days'],'active':offer['active'],'recorded_purchase_count':len(purchases),'recorded_units':sum(p['quantity'] for p in purchases),'on_time_delivery_rate':None,'scope':'purchase history and current lead-time constraints; historical delivery reliability unavailable'})
+        results.append({'offer_id':offer['id'],'supplier':offer['supplier'],'deadline_slack_days':s['order']['deadline_days']-offer['lead_days'],'active':offer['active'],'recorded_purchase_count':len(purchases),'recorded_units':sum(p['quantity'] for p in purchases),'on_time_delivery_rate':(sum(x['received_day']<=x['promised_day'] for x in s.get('supplier_performance',[]) if x['supplier_id']==offer['supplier_id'])/len([x for x in s.get('supplier_performance',[]) if x['supplier_id']==offer['supplier_id']])) if any(x['supplier_id']==offer['supplier_id'] for x in s.get('supplier_performance',[])) else None,'performance_records':len([x for x in s.get('supplier_performance',[]) if x['supplier_id']==offer['supplier_id']]),'scope':'recorded delivery observations and current lead-time constraints'})
     return {'suppliers':results}
 def integrated(s):
     plan=optimize(s)
@@ -165,6 +165,8 @@ REGISTRY.update({
 def route_options(s):
     # Without a road matrix, solve the configured single-leg carrier selection;
     # do not invent roads, distances, or live traffic.
-    result=integrated(s)
-    return {'status':result['status'],'candidate':result,'scope':'single-leg carrier choice using recorded capacity, cost and lead time; not geographic multi-stop routing'}
+    from .routing import solve_route
+    matrices=s.get('route_matrices',[])
+    if matrices:return {'status':'CALCULATED','routes':[{'matrix_id':x['id'],'name':x['name'],**solve_route(x['matrix'])} for x in matrices]}
+    return {'status':'CONFIGURATION_REQUIRED','reason':'Record a travel-time matrix for route optimization','single_leg_candidate':integrated(s)}
 REGISTRY['optimize_delivery_route']=('Logistics','Evaluate configured single-leg transport options under capacity, budget and deadline',route_options)
