@@ -120,6 +120,25 @@ async def observe_request(request,call_next):
  log.info('request_id=%s method=%s status=%s duration_ms=%s',correlation,request.method,response.status_code,round((time.monotonic()-started)*1000,2))
  return response
 
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+
+ERROR_CODES={400:'BAD_REQUEST',401:'AUTHENTICATION_REQUIRED',403:'FORBIDDEN',404:'NOT_FOUND',405:'METHOD_NOT_ALLOWED',409:'CONFLICT',413:'PAYLOAD_TOO_LARGE',422:'VALIDATION_ERROR',429:'RATE_LIMITED',503:'SERVICE_UNAVAILABLE'}
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request,exc):
+ response=await http_exception_handler(request,exc)
+ if not request.url.path.startswith('/api/'):return response
+ return JSONResponse({'detail':exc.detail,'code':ERROR_CODES.get(exc.status_code,'HTTP_ERROR'),'request_id':getattr(request.state,'request_id',None)},status_code=exc.status_code,headers=exc.headers)
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request,exc):
+ if not request.url.path.startswith('/api/'):return await request_validation_exception_handler(request,exc)
+ # Do not reflect submitted passwords, credentials or arbitrary input values.
+ issues=[{'loc':list(e['loc']),'msg':e['msg'],'type':e['type']} for e in exc.errors()]
+ return JSONResponse({'detail':issues,'code':'VALIDATION_ERROR','request_id':getattr(request.state,'request_id',None)},422)
+
 @app.exception_handler(IntegrityError)
 async def conflict(request,exc):
  return JSONResponse({'detail':'Conflicting or invalid record','code':'RECORD_CONFLICT','request_id':getattr(request.state,'request_id',None)},409)
