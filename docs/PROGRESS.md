@@ -96,3 +96,6 @@ Added persisted approved internal schedule requests, carrier capacity/deadline v
 
 ## Durable workflow queue and fictional dataset
 Added additive migration 0010, shortage-driven durable queue with snapshot deduplication, explicitly processed read-only jobs, and deterministic fictional dataset generation (20 products, 4 warehouses, 12 suppliers, 15 customers, 80 stocks, 240 offers, 20 rules, 120 orders, 5 carriers plus computed incidents). This is not a continuous worker or the entire specified dataset; no auto execution or real supplier data. UI exposes both features. Tests/deployment not verified.
+
+## Next.js workspace source
+Added separate React/TypeScript Next.js frontend with same-origin API rewrite, core auth/organization and role-aware business views, recovery, workflow queue, tool gateway, notification and knowledge interfaces. Existing Render frontend retained. 23 locale choices; partial English/Hindi/Marathi translations and explicit English fallback for remaining languages. Not a full 23-language UI, 50 separate pages or verified Vercel release. Dependencies and build not yet validated. Existing Vercel project detected as FastAPI; no project settings changed.
