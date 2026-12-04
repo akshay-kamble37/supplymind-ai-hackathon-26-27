@@ -54,6 +54,10 @@ def save_twin(order_id:str,ctx=Depends(org_context,scope="function"),s=Depends(d
     if row:return output(row)
     row=TwinSnapshot(org_id=oid,order_id=order_id,snapshot_hash=digest,source=source,graph=graph);s.add(row);s.flush();audit(s,ctx,'twin.snapshot_created',{'id':row.id});return output(row)
 
+@app.get(P+'/twin-snapshots/{snapshot_id}')
+def load_twin(snapshot_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    return output(owned(s,TwinSnapshot,snapshot_id,ctx[1].org_id))
+
 @app.post(P+'/portfolio/optimize')
 def portfolio(data:PortfolioInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     from ortools.sat.python import cp_model

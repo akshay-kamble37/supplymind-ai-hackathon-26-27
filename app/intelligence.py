@@ -101,17 +101,51 @@ def simulation(data:SimulationInput,ctx=Depends(org_context,scope="function"),s=
  try: result={'baseline':simulate_events(snap),'scenario':simulate_events(alt)}
  except ImportError: error(503,'Simulation engine unavailable')
  row=SimulationRecord(org_id=oid,order_id=data.order_id,scenario=data.model_dump(),result=result);s.add(row);s.flush();audit(s,ctx,'simulation.created',{'id':row.id});return output(row)
+def network(s,oid,order_id=None):
+    import networkx as nx
+    graph=nx.DiGraph();limit=200
+    orders_query=select(Order).where(Order.org_id==oid)
+    if order_id:orders_query=orders_query.where(Order.id==order_id)
+    orders=s.scalars(orders_query.order_by(Order.id).limit(limit+1)).all()
+    if order_id and not orders:error(404,'Order not found')
+    if len(orders)>limit:error(422,'Network exceeds 200 orders; select an order')
+    product_ids={o.product_id for o in orders}
+    if not order_id:
+        product_ids=set(s.scalars(select(Product.id).where(Product.org_id==oid).limit(limit+1)))
+        if len(product_ids)>limit:error(422,'Network exceeds 200 products; select an order')
+    def records(model,*conditions):
+        rows=s.scalars(select(model).where(model.org_id==oid,*conditions).order_by(model.id).limit(1001)).all()
+        if len(rows)>1000:error(422,'Network exceeds supported scope; select an order')
+        return rows
+    for product in records(Product,Product.id.in_(product_ids)):
+        graph.add_node(product.id,kind='product',label=product.name,sku=product.sku)
+    for order in orders:
+        graph.add_node(order.id,kind='order',label=order.customer,quantity=order.quantity,status=order.status)
+        graph.add_edge(order.product_id,order.id,kind='requested product',quantity=order.quantity)
+    for st in records(Stock,Stock.product_id.in_(product_ids)):
+        w=owned(s,Warehouse,st.warehouse_id,oid)
+        graph.add_node(w.id,kind='warehouse',label=w.name)
+        graph.add_edge(w.id,st.product_id,kind='recorded stock',available=st.quantity-st.reserved,reserved=st.reserved)
+    for offer in records(Offer,Offer.product_id.in_(product_ids)):
+        sup=owned(s,Supplier,offer.supplier_id,oid)
+        graph.add_node(sup.id,kind='supplier',label=sup.name,active=sup.active)
+        graph.add_edge(sup.id,offer.product_id,kind='recorded quotation',capacity=offer.capacity,lead_days=offer.lead_days,price_paise=offer.price_paise)
+    order_ids=[x.id for x in orders]
+    for shipment in records(Shipment,Shipment.order_id.in_(order_ids)):
+        graph.add_node(shipment.id,kind='shipment',label='Shipment '+shipment.id[:8],status=shipment.status,quantity=shipment.quantity)
+        graph.add_edge(shipment.order_id,shipment.id,kind='recorded shipment')
+        schedule=s.scalars(select(ShipmentSchedule).where(ShipmentSchedule.org_id==oid,ShipmentSchedule.shipment_id==shipment.id).order_by(ShipmentSchedule.created_at.desc(),ShipmentSchedule.id.desc()).limit(1)).first()
+        if schedule:
+            provider=owned(s,TransportProvider,schedule.provider_id,oid)
+            graph.add_node(provider.id,kind='carrier',label=provider.name)
+            graph.add_edge(shipment.id,provider.id,kind='recorded internal schedule',arrival_days=schedule.arrival_days,cost_paise=schedule.cost_paise)
+    return {'nodes':[{'id':i,**a} for i,a in graph.nodes(data=True)],'edges':[{'source':a,'target':b,**d} for a,b,d in graph.edges(data=True)],'scope':'Recorded organization network' if not order_id else 'Recorded selected-order network','live_tracking':False}
+@app.get(P+'/digital-twin')
+def organization_twin(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    return network(s,ctx[1].org_id)
 @app.get(P+'/digital-twin/{order_id}')
 def twin(order_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
- import networkx as nx
- oid=ctx[1].org_id;snap=snapshot(s,oid,order_id);graph=nx.DiGraph()
- graph.add_node(order_id,kind='order',label='Customer order',quantity=snap['order']['quantity'])
- for stock in snap['stock']:
-  w=owned(s,Warehouse,stock['warehouse_id'],oid);graph.add_node(w.id,kind='warehouse',label=w.name,available=stock['quantity']-stock['reserved']);graph.add_edge(w.id,order_id,kind='fulfillment')
- for offer in snap['offers']:
-  graph.add_node(offer['supplier_id'],kind='supplier',label=offer['supplier'],capacity=offer['capacity'],active=offer['active'])
-  for stock in snap['stock']: graph.add_edge(offer['supplier_id'],stock['warehouse_id'],kind='potential supply')
- return {'nodes':[{'id':i,**a} for i,a in graph.nodes(data=True)],'edges':[{'source':a,'target':b,**d} for a,b,d in graph.edges(data=True)],'scope':'recorded order and potential supply relationships'}
+    return network(s,ctx[1].org_id,order_id)
 MODELS.update({'agent_runs':AgentRun})
 
 @app.get(P+'/workflow-templates')

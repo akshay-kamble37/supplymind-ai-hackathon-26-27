@@ -380,3 +380,15 @@ def test_integrated_plan_approved_execution(setup):
     assert get(a,root+'/dashboard')['committed_paise']==268010000
     assert len(get(a,root+'/records/shipment_schedules'))==1
     assert get(a,path+'/verify')['verified']
+
+def test_network_and_historical_snapshot_scope(setup):
+    a,f,o,root,order=setup
+    before=get(a,root+'/digital-twin')
+    assert {'supplier','product','warehouse','order'}<={n['kind'] for n in before['nodes']}
+    old=post(a,root+'/twin-snapshots/'+order,expected=201)
+    p=post(a,root+'/plans',{'order_id':order})
+    post(f,root+'/plans/'+p['id']+'/approve');post(a,root+'/plans/'+p['id']+'/execute')
+    after=get(a,root+'/digital-twin/'+order)
+    assert any(n['kind']=='shipment' for n in after['nodes'])
+    assert not any(n['kind']=='shipment' for n in get(a,root+'/twin-snapshots/'+old['id'])['graph']['nodes'])
+    assert o.get('/api/v1'+root+'/digital-twin').status_code==404

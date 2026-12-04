@@ -102,6 +102,18 @@ function schemaFields(action,lookup){
   }else throw Error('Unsupported tool field: '+key)
  }return fields
 }
+function showNetwork(g){
+ const panel=node('section',undefined,'setup-card');panel.append(node('h2','Recorded supply network'),node('p',g.nodes.length+' nodes · '+g.edges.length+' recorded relationships','note'));
+ const selector=node('select');selector.setAttribute('aria-label','Filter network by node');const all=node('option','All relationships');all.value='';selector.append(all);for(const n of g.nodes){const o=node('option',pretty(n.kind)+' · '+n.label);o.value=n.id;selector.append(o)}panel.append(selector);
+ const list=node('div');panel.append(list);
+ function draw(){const visible=g.edges.filter(e=>!selector.value||e.source===selector.value||e.target===selector.value);const names=new Map(g.nodes.map(n=>[n.id,n.label]));list.replaceChildren(table(visible.map(e=>({from:names.get(e.source),to:names.get(e.target),relationship:e.kind,...Object.fromEntries(Object.entries(e).filter(([k])=>!['source','target','kind'].includes(k)))}))));}
+ selector.addEventListener('change',draw);draw();return panel
+}
+function compareScenarios(data){
+ const panel=node('section',undefined,'setup-card');panel.append(node('h2','Scenario comparison'));
+ for(const [label,value] of [['Baseline',data.baseline],['Changed conditions',data.scenario]]){const demand=value.fulfilled_by_deadline+value.unfulfilled_by_deadline;const meter=node('progress');meter.max=Math.max(1,demand);meter.value=value.fulfilled_by_deadline;meter.setAttribute('aria-label',label+' on-time units');panel.append(node('h3',label),meter,node('p',value.fulfilled_by_deadline+' of '+demand+' units on time · '+rupee(value.procurement_cost_paise)+' procurement · '+value.solver_status));}
+ return panel
+}
 async function render(){
  content.replaceChildren();$('heading').textContent=org?views[page]:'Set up your workspace';$('identity').textContent=me?me.name+(org?' · '+org.name+' · '+pretty(org.role):''):'';
  $('settings-controls').hidden=!!org&&page!=='profile';$('refresh').hidden=!org;
@@ -246,8 +258,13 @@ async function render(){
    const locales='en hi mr gu bn ta te kn ml pa ur as or sa kok mni brx doi ks mai ne sat sd'.split(' ');
    content.append(form([field('order_id','Order','text',{options:opts}),field('workflow','Workflow','text',{options:['auto','recovery','inventory','procurement','logistics','resilience','governance','simulation'].map(v=>({value:v,label:v}))}),field('message','Business context'),field('locale','Requested language (recorded preference)','text',{options:locales.map(l=>({value:l,label:l}))})],'Run AI workflow',async d=>{const r=await api(path('/copilot'),d);content.append(node('pre',JSON.stringify(r.result,null,2)));status.textContent=r.status==='COMPLETED'?'Evidence workflow completed':'Workflow failed; no actions executed';if(r.status==='COMPLETED'&&r.result?.workflow==='recovery'&&['admin','manager','procurement'].includes(org.role))content.append(button('Create recovery proposal for approval',async()=>{const p=await api(path('/agent-runs/'+r.id+'/request-approval'),{});status.textContent='Proposal '+p.status;page='plans';await render();buildNav()}))}));return;
   }
-  content.append(form([field('order_id','Order','text',{options:opts})],'Load supply network',async d=>{let g=await api(path('/digital-twin/'+d.order_id));const c=node('section',undefined,'plan');c.append(node('h2','Supply network'));for(const n of g.nodes)c.append(node('p',n.kind+' · '+n.label));for(const e of g.edges)c.append(node('p',g.nodes.find(n=>n.id===e.source)?.label+' → '+g.nodes.find(n=>n.id===e.target)?.label));content.append(c)}));
-  content.append(form([field('order_id','Order','text',{options:opts}),field('quantity','Demand','number',{required:false,min:1}),field('deadline_days','Deadline days','number',{required:false,min:1}),field('supplier_delay_days','Supplier delay days','number',{value:0})],'Simulate scenario',async d=>{let r=await api(path('/digital-simulations'),d);content.append(node('pre',JSON.stringify(r.result,null,2)))}));return;
+  const warehouses=await records('warehouses'),offers=await records('offers'),snapshots=await records('twin_snapshots');
+  const view=node('div');content.append(button('Load organization network',async()=>{view.replaceChildren(showNetwork(await api(path('/digital-twin'))))}));
+  content.append(form([field('order_id','Order','text',{options:opts})],'Load selected order network',async d=>{view.replaceChildren(showNetwork(await api(path('/digital-twin/'+d.order_id))))}));
+  content.append(form([field('order_id','Order','text',{options:opts})],'Save network snapshot',async d=>{await api(path('/twin-snapshots/'+d.order_id),{});await render()}));
+  content.append(form([field('snapshot_id','Historical snapshot','text',{options:snapshots.map(s=>({value:s.id,label:new Date(s.created_at*1000).toLocaleString()+' · '+s.order_id.slice(0,8)}))})],'Load historical snapshot',async d=>{const snapshot=await api(path('/twin-snapshots/'+d.snapshot_id));view.replaceChildren(showNetwork(snapshot.graph))}));
+  content.append(view);
+  content.append(form([field('order_id','Order','text',{options:opts}),field('quantity','Demand','number',{required:false,min:1}),field('deadline_days','Deadline days','number',{required:false,min:1}),field('supplier_delay_days','Supplier delay days','number',{value:0}),field('transport_delay_days','Transport delay days','number',{value:0}),field('disabled_warehouse_id','Unavailable warehouse','text',{options:opt(warehouses),required:false}),field('disabled_offer_id','Unavailable supplier quote','text',{options:offers.map(o=>({value:o.id,label:o.id.slice(0,8)+' · '+rupee(o.price_paise)})),required:false})],'Simulate scenario',async d=>{const r=await api(path('/digital-simulations'),d);view.replaceChildren(compareScenarios(r.result))}));return;
  }
  if(page==='purchases'){const commitments=await api(path('/standalone-purchases'));content.append(node('h2','Standalone purchase commitments'),table(commitments));content.append(node('h2','Recovery purchase records'),table(await records('purchases')));return}
  if(page==='operations'){
