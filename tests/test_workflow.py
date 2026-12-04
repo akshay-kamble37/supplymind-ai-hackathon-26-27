@@ -533,7 +533,8 @@ def test_hosted_database_transport_preserves_certificate_verification(monkeypatc
     monkeypatch.delenv('PGSSLROOTCERT',raising=False)
     # Fixture URI only; never connect to this host.
     url='postgresql+psycopg://local-fixture@db.example.test/test?sslmode=require'
-    assert connect_options(url,True)=={'sslmode':'verify-full','sslrootcert':'system','connect_timeout':8}
+    expected_ca='/etc/ssl/certs/ca-certificates.crt' if Path('/etc/ssl/certs/ca-certificates.crt').is_file() else 'system'
+    assert connect_options(url,True)=={'sslmode':'verify-full','sslrootcert':expected_ca,'connect_timeout':8}
     monkeypatch.setenv('PGSSLROOTCERT','/configured/ca.pem')
     assert connect_options(url,True)['sslrootcert']=='/configured/ca.pem'
     assert connect_options(url+'&sslrootcert=%2Fprovider%2Fca.pem',True)['sslrootcert']=='/provider/ca.pem'
