@@ -144,13 +144,18 @@ async function render(){
  }
  if(page==='team'){content.append(node('p','Create a one-time invitation for a staff email. Copy it privately; email delivery is not configured.'));content.append(form([field('email','Staff email','email'),field('role','Role','text',{options:['manager','procurement','warehouse','logistics','finance','auditor'].map(v=>({label:v,value:v}))})],'Create invitation',async d=>{let r=await api(path('/invitations'),d);status.textContent='Invitation code (valid 24 hours): '+r.token}));return}
  if(page==='workflow_jobs'){
-  content.append(node('p','Detect shortages and queue durable read-only recovery jobs. Processing requires a permitted user; no automatic financial actions.'));
-  if(['admin','manager','procurement'].includes(org.role))content.append(button('Queue shortage workflows',async()=>{let r=await api(path('/workflow-jobs/enqueue'),{});status.textContent=r.queued.length+' new jobs';await render()}));
-  for(const job of await records('workflow_jobs')){
-   let c=node('section',undefined,'plan');c.append(node('h2',job.workflow+' · '+job.status),node('p',job.order_id));
-   if(job.status==='QUEUED'&&['admin','manager','procurement'].includes(org.role))c.append(button('Process job',async()=>{await api(path('/workflow-jobs/'+job.id+'/process'),{});await render()}));
-   content.append(c);
-  }return;
+  content.append(node('p','Queue read-only recovery workflows and review their persisted progress. Business actions still require separate approval.'));
+  content.append(button('Queue recovery workflows',async()=>{const r=await api(path('/workflow-jobs/enqueue'),{});await render();status.textContent=r.queued.length+' new workflows queued.'}),button('Process domain events',async()=>{await api(path('/workflow-events/process'),{});await render()}));
+  const jobs=await records('workflow_jobs');
+  for(const job of jobs){const p=await api(path('/workflow-jobs/'+job.id+'/progress'));const c=node('section',undefined,'setup-card');c.append(node('h2','Recovery workflow · '+pretty(p.status.toLowerCase())),node('p',p.steps_completed+' of '+p.steps_total+' tools completed'));
+   const meter=node('progress');meter.max=p.steps_total;meter.value=p.steps_completed;meter.setAttribute('aria-label','Workflow progress');c.append(meter);
+   for(const e of p.events)c.append(node('p',e.agent+' · '+pretty(e.tool)+' · '+Math.round(e.duration_ms)+' ms','note'));
+   if(p.next_attempt_at&&p.next_attempt_at>Date.now()/1000)c.append(node('p','Retry scheduled for '+new Date(p.next_attempt_at*1000).toLocaleTimeString(),'note'));
+   if(p.status==='QUEUED')c.append(button('Process next step',async()=>{await api(path('/workflow-jobs/'+p.id+'/process'),{});await render()}));
+   if(p.status==='FAILED'&&p.manual_retries<2)c.append(button('Retry failed workflow',async()=>{await api(path('/workflow-jobs/'+p.id+'/retry'),{});await render()}));
+   if(p.status==='COMPLETED'&&p.run_id&&p.requested_by===me.id)c.append(button('Request recovery approval',async()=>{await api(path('/agent-runs/'+p.run_id+'/request-approval'),{});await navigate('plans')}));
+   content.append(c)
+  }if(!jobs.length)content.append(node('p','No workflows queued.','empty-state'));return;
  }
  if(page==='shipment_schedules'){
   if(['admin','manager','logistics'].includes(org.role)){

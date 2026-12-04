@@ -314,3 +314,30 @@ def test_quotation_response_and_governed_selection(setup):
     post(f,op+'/approve');assert post(a,op+'/execute')['status']=='EXECUTED'
     assert get(a,root+'/dashboard')['committed_paise']==offer['price_paise']
     assert get(a,root+'/quotation-register')[0]['purchase_operation_id']==selected['operation']['id']
+
+def test_workflow_backoff_and_bounded_retry(setup,monkeypatch):
+    from app import workflow_jobs
+    from app.db import AgentRun,WorkflowJob,now
+    a,f,o,root,order=setup
+    job_id=post(a,root+'/workflow-jobs/enqueue')['queued'][0]
+    url=root+'/workflow-jobs/'+job_id
+    original=workflow_jobs.run_graph
+    def fail(*args,**kwargs):raise RuntimeError('Transient test failure')
+    monkeypatch.setattr(workflow_jobs,'run_graph',fail)
+    first=post(a,url+'/process')
+    assert first['attempts']==1 and first['steps_completed']==0 and first['next_attempt_at']>now()
+    assert post(a,url+'/process')['attempts']==1
+    assert o.get('/api/v1'+url+'/progress').status_code==404
+    for attempt in (2,3):
+        with Session.begin() as s:
+            job=s.get(WorkflowJob,job_id);run=s.get(AgentRun,job.run_id);run.result={**run.result,'next_attempt_at':0}
+        assert post(a,url+'/process')['attempts']==attempt
+    assert get(a,url+'/progress')['status']=='FAILED'
+    monkeypatch.setattr(workflow_jobs,'run_graph',original)
+    assert post(a,url+'/retry')['status']=='QUEUED'
+    for _ in range(first['steps_total']):p=post(a,url+'/process')
+    assert p['status']=='COMPLETED' and p['steps_completed']==p['steps_total']
+    assert p['manual_retries']==1 and p['external_commitments'] is False
+    plan=post(a,root+'/agent-runs/'+p['run_id']+'/request-approval')
+    assert plan['status']=='AWAITING_APPROVAL'
+    assert get(a,root+'/dashboard')['committed_paise']==0

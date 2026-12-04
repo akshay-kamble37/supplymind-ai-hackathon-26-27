@@ -184,3 +184,6 @@ Corrected typed action selectors to use business-record IDs except for notificat
 
 ## Phase A quotation response and selection
 Connected quotation requests to immutable audit-backed recorded offer terms and response references. Added tenant-scoped response capture, eligibility checks, decline, and idempotent selection that creates an existing governed procurement draft. Changed offer terms require a fresh request; selecting a quote does not spend budget or dispatch a supplier order. Both workspaces show response terms and selection controls. Register currently returns the latest 200 requests. No external communication or schema migration. Added regression for authorization, replay and approval.
+
+## Phase A workflow retry and progress
+Added complete analysis-input fingerprinting for new queued jobs, persisted exponential backoff and bounded administrator/requester retry, original requester authorization rechecks, due-job selection, and read-only progress with trace IDs and step counts. Both workspaces show checkpoint progress, manual retry and separately governed recovery approval creation. Old partially executed checkpoints without a full fingerprint are marked stale rather than combining inconsistent evidence. No autonomous financial execution or hosted worker activation. Regression tests added; CI pending.

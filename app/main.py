@@ -397,7 +397,7 @@ def tool_snapshot(s,oid,order_id):
  offer_ids=[o['id'] for o in snap['offers']]
  snap['supplier_performance']=[output(x) for x in rows(s,SupplierPerformance,oid) if x.supplier_id in {o['supplier_id'] for o in snap['offers']}]
  snap['route_matrices']=[output(x) for x in rows(s,RouteMatrix,oid)][-10:]
- snap['supplier_purchase_history']=[output(p) for p in s.scalars(select(Purchase).where(Purchase.org_id==oid,Purchase.offer_id.in_(offer_ids))).all()]
+ snap['supplier_purchase_history']=[output(p) for p in s.scalars(select(Purchase).where(Purchase.org_id==oid,Purchase.offer_id.in_(offer_ids)).order_by(Purchase.id)).all()]
  return snap
 from . import intelligence
 

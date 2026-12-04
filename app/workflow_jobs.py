@@ -21,58 +21,105 @@ def enqueue(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functi
         snap=snapshot(s,oid,order.id)
         reported=s.scalar(select(Disruption.id).where(Disruption.org_id==oid,Disruption.order_id==order.id,Disruption.status=='OPEN').limit(1))
         if sum(x['quantity']-x['reserved'] for x in snap['stock'])>=order.quantity and not reported: continue
-        digest=fingerprint(snap)
+        digest=fingerprint(tool_snapshot(s,oid,order.id))
         prior=s.scalar(select(WorkflowJob).where(WorkflowJob.org_id==oid,WorkflowJob.order_id==order.id,WorkflowJob.workflow=='recovery',WorkflowJob.snapshot_hash==digest))
         if prior: continue
         row=WorkflowJob(org_id=oid,order_id=order.id,requested_by=ctx[0].id,workflow='recovery',status='QUEUED',snapshot_hash=digest)
         s.add(row);s.flush();items.append(row.id)
     audit(s,ctx,'workflow.enqueued',{'ids':items});return {'queued':items,'external_commitments':False}
+def job_context(job,ctx,s):
+    oid=ctx[1].org_id
+    if job.requested_by!=ctx[0].id and ctx[1].role!='admin':error(404,'Workflow not found')
+    actor=s.get(User,job.requested_by)
+    member=s.scalar(select(Membership).where(Membership.org_id==oid,Membership.user_id==job.requested_by))
+    if not actor or not member or member.role not in PLAN:return None
+    import os
+    if os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and actor.email_verified_at is None:return None
+    return actor,member
+
+def job_progress(job,s):
+    run=s.get(AgentRun,job.run_id) if job.run_id else None
+    checkpoint=run.result if run and run.org_id==job.org_id else {}
+    total=len(TEMPLATES[job.workflow])
+    return {**output(job),'steps_completed':checkpoint.get('next_index',0),'steps_total':total,'attempts':checkpoint.get('attempts',0),'manual_retries':checkpoint.get('manual_retries',0),'next_attempt_at':checkpoint.get('next_attempt_at'),'last_error_type':checkpoint.get('last_error'),'events':[{'tool':e['tool'],'agent':e['agent'],'duration_ms':e['duration_ms'],'trace_id':e['trace_id']} for e in checkpoint.get('events',[])],'external_commitments':False}
+
+def stale(job,run):
+    job.status='STALE';job.completed_at=now()
+    if run:run.status='STALE'
+
 def advance(job,ctx,s):
     oid=ctx[1].org_id
-    if job.status in ('COMPLETED','STALE','FAILED'): return output(job)
+    if job.status in ('COMPLETED','STALE','FAILED'): return job_progress(job,s)
     if job.status!='QUEUED': error(409,'Job not queued')
-    if fingerprint(snapshot(s,oid,job.order_id))!=job.snapshot_hash:
-        job.status='STALE';job.completed_at=now()
-        if job.run_id:
-            run=owned(s,AgentRun,job.run_id,oid);run.status='STALE'
-        return output(job)
     selected=TEMPLATES[job.workflow]
     run=owned(s,AgentRun,job.run_id,oid) if job.run_id else None
+    snap=tool_snapshot(s,oid,job.order_id)
+    basic=fingerprint(snapshot(s,oid,job.order_id));full=fingerprint(snap)
+    # Legacy jobs retain their original base hash. New jobs bind all tool inputs.
+    if job.snapshot_hash not in (basic,full) or (run and run.result.get('analysis_fingerprint',full)!=full):
+        stale(job,run);return job_progress(job,s)
+    if run and not run.result.get('analysis_fingerprint') and run.result.get('next_index',0)>0:
+        # Do not mix evidence collected before a complete input fingerprint existed.
+        stale(job,run);return job_progress(job,s)
     if not run:
-        run=AgentRun(org_id=oid,order_id=job.order_id,user_id=ctx[0].id,request='Inventory shortage event: analyze recovery options',locale='en',status='RUNNING',result={'events':[],'next_index':0,'attempts':0,'workflow':job.workflow,'selected_tools':selected,'snapshot_fingerprint':job.snapshot_hash,'mode':'checkpointed_deterministic_langgraph','external_commitments':False})
+        run=AgentRun(org_id=oid,order_id=job.order_id,user_id=ctx[0].id,request='Disruption event: analyze recovery options',locale='en',status='RUNNING',result={'events':[],'next_index':0,'attempts':0,'manual_retries':0,'workflow':job.workflow,'selected_tools':selected,'snapshot_fingerprint':basic,'analysis_fingerprint':full,'mode':'checkpointed_deterministic_langgraph','external_commitments':False})
         s.add(run);s.flush();job.run_id=run.id
     checkpoint=dict(run.result);index=checkpoint['next_index'];events=list(checkpoint['events'])
+    if checkpoint.get('next_attempt_at',0)>now():return job_progress(job,s)
     if index>=len(selected):error(409,'Invalid checkpoint')
     try:
         start=time.monotonic()
-        step=run_graph([selected[index]],tool_snapshot(s,oid,job.order_id))
+        step=run_graph([selected[index]],snap)
         for event in step:event['duration_ms']=round((time.monotonic()-start)*1000,3)
         events.extend(step);index+=1
-        checkpoint.update({'events':events,'next_index':index,'attempts':0})
-        checkpoint.pop('last_error',None)
+        checkpoint.update({'events':events,'next_index':index,'attempts':0,'analysis_fingerprint':full})
+        checkpoint.pop('last_error',None);checkpoint.pop('next_attempt_at',None)
         if index==len(selected):
             run.status='COMPLETED';job.status='COMPLETED';job.completed_at=now()
         audit(s,ctx,'workflow.step_completed',{'job_id':job.id,'index':index,'tool':selected[index-1]})
     except Exception as exc:
         attempts=checkpoint.get('attempts',0)+1
         checkpoint.update({'attempts':attempts,'last_error':type(exc).__name__})
-        if attempts>=3:run.status='FAILED';job.status='FAILED';job.completed_at=now()
+        if attempts>=3:
+            run.status='FAILED';job.status='FAILED';job.completed_at=now();checkpoint.pop('next_attempt_at',None)
+        else:checkpoint['next_attempt_at']=now()+min(120,15*2**(attempts-1))
         audit(s,ctx,'workflow.step_failed',{'job_id':job.id,'attempts':attempts,'error_type':type(exc).__name__})
-    run.result=checkpoint
-    return output(job)
+    run.result=checkpoint;s.flush()
+    return job_progress(job,s)
+
+@app.get(P+'/workflow-jobs/{job_id}/progress')
+def progress(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,PLAN);job=owned(s,WorkflowJob,job_id,ctx[1].org_id)
+    if job.requested_by!=ctx[0].id and ctx[1].role!='admin':error(404,'Workflow not found')
+    return job_progress(job,s)
+
+@app.post(P+'/workflow-jobs/{job_id}/retry')
+def retry(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid);job=owned(s,WorkflowJob,job_id,oid)
+    if not org.demo:error(403,'Internal execution only')
+    original=job_context(job,ctx,s)
+    if not original:error(403,'Original requester no longer has permission')
+    if job.status!='FAILED' or not job.run_id:error(409,'Only a failed workflow can be retried')
+    run=owned(s,AgentRun,job.run_id,oid);checkpoint=dict(run.result)
+    if checkpoint.get('analysis_fingerprint')!=fingerprint(tool_snapshot(s,oid,job.order_id)):
+        stale(job,run);return job_progress(job,s)
+    retries=checkpoint.get('manual_retries',0)
+    if retries>=2:error(409,'Manual retry limit reached')
+    checkpoint.update({'manual_retries':retries+1,'attempts':0})
+    checkpoint.pop('next_attempt_at',None);checkpoint.pop('last_error',None)
+    run.result=checkpoint;run.status='RUNNING';job.status='QUEUED';job.completed_at=None
+    audit(s,ctx,'workflow.retry_requested',{'job_id':job.id,'manual_retries':retries+1})
+    return job_progress(job,s)
 
 @app.post(P+'/workflow-jobs/{job_id}/process')
 def process(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid)
     if not org.demo: error(403,'Demo organizations only')
     job=owned(s,WorkflowJob,job_id,oid)
-    if job.requested_by!=ctx[0].id and ctx[1].role!='admin':error(403,'Only requester or administrator can process')
-    # Keep approval identity bound to the requesting member.
-    actor=s.get(User,job.requested_by)
-    member=s.scalar(select(Membership).where(Membership.org_id==oid,Membership.user_id==job.requested_by))
-    if not actor or not member or member.role not in PLAN:
-        job.status='STALE';job.completed_at=now();return output(job)
-    return advance(job,(actor,member),s)
+    original=job_context(job,ctx,s)
+    if not original:
+        stale(job,s.get(AgentRun,job.run_id) if job.run_id else None);return job_progress(job,s)
+    return advance(job,original,s)
 
 @app.post(P+'/workflow-events/process')
 def events(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):

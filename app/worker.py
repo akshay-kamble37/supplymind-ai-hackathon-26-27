@@ -4,7 +4,7 @@ Run with python -m app.worker on an authorized host. All work is scoped to
 the original requesting member. Each successful step commits its checkpoint.
 """
 import os,time,logging
-from sqlalchemy import select,delete
+from sqlalchemy import select,delete,func
 from .db import *
 from .main import PLAN,lock_org
 from .workflow_jobs import advance,events
@@ -12,7 +12,7 @@ log=logging.getLogger('supplymind.worker')
 
 def tick():
     with Session() as s:
-        candidate=s.scalar(select(WorkflowJob.id).where(WorkflowJob.status=='QUEUED').order_by(WorkflowJob.created_at,WorkflowJob.id).limit(1))
+        candidate=s.scalar(select(WorkflowJob.id).outerjoin(AgentRun,(AgentRun.id==WorkflowJob.run_id)&(AgentRun.org_id==WorkflowJob.org_id)).where(WorkflowJob.status=='QUEUED',func.coalesce(AgentRun.result['next_attempt_at'].as_integer(),0)<=now()).order_by(WorkflowJob.created_at,WorkflowJob.id).limit(1))
         event_org=s.scalar(select(DomainEvent.org_id).where(DomainEvent.status=='PENDING').order_by(DomainEvent.created_at,DomainEvent.id).limit(1))
         expiry_org=s.scalar(select(Plan.org_id).where(Plan.status.in_(['AWAITING_APPROVAL','APPROVED']),Plan.expires<=now()).order_by(Plan.expires,Plan.id).limit(1))
         if not expiry_org:expiry_org=s.scalar(select(BusinessOperation.org_id).where(BusinessOperation.status.in_(['AWAITING_APPROVAL','APPROVED']),BusinessOperation.created_at<=now()-86400).order_by(BusinessOperation.created_at,BusinessOperation.id).limit(1))
@@ -24,7 +24,7 @@ def tick():
                 if job.status=='QUEUED':
                     member=s.scalar(select(Membership).where(Membership.org_id==oid,Membership.user_id==job.requested_by))
                     actor=s.get(User,job.requested_by)
-                    if not org.demo or not member or not actor or member.role not in PLAN:
+                    if not org.demo or not member or not actor or member.role not in PLAN or (os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and actor.email_verified_at is None):
                         job.status='STALE';job.completed_at=now()
                     else:advance(job,(actor,member),s)
     if event_org:
