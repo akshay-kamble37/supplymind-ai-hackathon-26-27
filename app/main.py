@@ -294,8 +294,19 @@ def tool_registry(ctx=Depends(org_context,scope="function")):
 @app.post(P+'/tools/execute')
 def tool_execute(data:ToolInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if data.name not in REGISTRY: error(404,'Tool not registered')
- oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=snapshot(s,oid,data.arguments.order_id); result=fn(snap); trace=uid()
+ oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=tool_snapshot(s,oid,data.arguments.order_id); result=fn(snap); trace=uid()
  evidence={'trace_id':trace,'tool':data.name,'agent_group':agent,'order_id':data.arguments.order_id,'snapshot_fingerprint':fingerprint(snap),'duration_ms':round((time.monotonic()-start)*1000,3),'result':result,'mode':'explicit read-only tool selection'}
  audit(s,ctx,'tool.executed',evidence); return evidence
 
 from . import operations
+
+def tool_snapshot(s,oid,order_id):
+ snap=snapshot(s,oid,order_id)
+ snap['shipments']=[output(x) for x in rows(s,Shipment,oid) if x.order_id==order_id]
+ snap['transport_providers']=[output(x) for x in rows(s,TransportProvider,oid)]
+ snap['related_orders']=[output(x) for x in rows(s,Order,oid) if x.product_id==snap['order']['product_id']]
+ snap['disruptions']=[output(x) for x in rows(s,Disruption,oid) if x.order_id==order_id]
+ snap['simulations']=[output(x) for x in rows(s,SimulationRecord,oid) if x.order_id==order_id][-20:]
+ snap['demo']=s.get(Organization,oid).demo
+ return snap
+from . import intelligence

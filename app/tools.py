@@ -33,3 +33,25 @@ REGISTRY={
  'validate_budget':('Finance','Compare procurement cost and remaining budget',budget),
 }
 def metadata(): return [{'name':k,'agent_group':v[0],'description':v[1],'read_only':True,'version':'0.1','input_schema':OrderArgs.model_json_schema()} for k,v in REGISTRY.items()]
+
+def shipments(s): return {'shipments':s.get('shipments',[])}
+def carriers(s): return {'options':sorted([o for o in s.get('transport_providers',[]) if o['capacity']>=s['order']['quantity']],key=lambda o:(o['cost_paise'],o['lead_days']))}
+def eta(s): return {'configured_lead_times':[{k:o[k] for k in ('name','lead_days')} for o in carriers(s)['options']],'live_tracking':False}
+def affected(s): return {'potentially_affected_orders':[o for o in s.get('related_orders',[]) if o['status']=='OPEN']}
+def disruptions(s): return {'disruptions':s.get('disruptions',[]),'shortage':shortage(s)['shortage']}
+def allocation(s): return {'allocations':optimize(s)['allocations'],'shortage':shortage(s)['shortage']}
+def recovery(s): return {'candidate':optimize(s)}
+def scenarios(s): return {'stored_scenarios':s.get('simulations',[])}
+def policies(s): return {'demo_only':s.get('demo',False),'separate_approval_required':True,'external_commitments':False}
+REGISTRY.update({
+ 'get_shipment_status':('Logistics','Read recorded shipment status',shipments),
+ 'track_delivery':('Logistics','Read internal recorded tracking, not external carrier tracking',shipments),
+ 'compare_transport_options':('Logistics','Compare capacity-qualified transport providers',carriers),
+ 'calculate_delivery_eta':('Logistics','Return configured lead times, not live ETA',eta),
+ 'get_affected_orders':('Disruption','Find open orders sharing the product',affected),
+ 'detect_disruption':('Disruption','Read disruptions and calculate shortage',disruptions),
+ 'optimize_inventory_allocation':('Optimization','Calculate stock allocation',allocation),
+ 'generate_recovery_plans':('Disruption','Calculate a single-SKU recovery candidate',recovery),
+ 'compare_simulation_results':('Simulation','Retrieve saved scenario results',scenarios),
+ 'validate_business_policy':('Governance','Check demo-only policy and approval requirement',policies),
+})
