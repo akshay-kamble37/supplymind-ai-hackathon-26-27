@@ -282,3 +282,16 @@ def test_monitoring_threshold_and_expiry(setup):
     assert post(a,root+'/monitoring/refresh')['expired_plans']==0
     assert len([n for n in get(a,root+'/notifications') if n['kind']=='INVENTORY_ALERT'])==count
     post(o,root+'/monitoring/refresh',expected=404)
+
+def test_paged_record_search_sort_and_tenant_scope(setup):
+    a,f,o,root,order=setup
+    for name,sku in [('Alpha component','ZZ-ALPHA'),('Beta component','ZZ-BETA')]:
+        post(a,root+'/products',{'name':name,'sku':sku},201)
+    rows=get(a,root+'/records-page/products?q=component&sort=name&descending=true&limit=1')
+    assert rows['total']==2 and rows['items'][0]['name']=='Beta component'
+    rows=get(a,root+'/records-page/products?q=component&sort=name&descending=true&limit=1&offset=1')
+    assert rows['items'][0]['name']=='Alpha component'
+    warehouse=get(a,root+'/records/warehouses')[0]
+    stocks=get(a,root+'/records-page/inventory?q='+warehouse['name'].replace(' ','%20'))
+    assert stocks['total']>=1
+    assert o.get('/api/v1'+root+'/records-page/products').status_code==404

@@ -87,17 +87,30 @@ def remove(member_user_id:str,ctx=Depends(org_context,scope="function"),s=Depend
     if row.role=='admin' or member_user_id==ctx[0].id:error(403,'Administrator membership protected')
     s.delete(row);audit(s,ctx,'member.removed',{'user_id':member_user_id});return {'removed':True}
 @app.get(P+'/records-page/{kind}')
-def page(kind:str,limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=100000),q:str=Query('',max_length=120),sort:str='id',descending:bool=False,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+def page(kind:str,limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=100000),q:str=Query('',max_length=120),sort:str='id',descending:bool=False,status:str=Query('',max_length=40),ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     if kind not in MODELS:error(404,'Unknown record type')
     if kind=='audit':guard(ctx,{'admin','auditor','manager'})
     model=MODELS[kind];oid=ctx[1].org_id
     cols={c.name:c for c in model.__table__.columns}
-    if sort not in cols or sort not in {'id','name','sku','code','status','created_at','at','quantity','lead_days'}:error(422,'Unsupported sort')
+    if sort not in cols or sort not in {'id','name','sku','code','status','created_at','at','quantity','lead_days','price_paise'}:error(422,'Unsupported sort')
     stmt=select(model).where(model.org_id==oid)
     if kind=='agent_runs':stmt=stmt.where(AgentRun.user_id==ctx[0].id)
     from sqlalchemy import or_,String
     searchable=[c for c in cols.values() if isinstance(c.type,String) and c.name in {'name','sku','code','status','kind','customer'}]
-    if q and searchable:stmt=stmt.where(or_(*[c.icontains(q,autoescape=True) for c in searchable]))
+    if status:
+        if 'status' in cols:stmt=stmt.where(cols['status']==status)
+        elif 'active' in cols and status in ('ACTIVE','INACTIVE'):stmt=stmt.where(cols['active']==(status=='ACTIVE'))
+        else:error(422,'Unsupported status filter')
+    if q:
+        conditions=[c.icontains(q,autoescape=True) for c in searchable]
+        if kind in ('inventory','orders','offers'):
+            conditions.append(model.product_id.in_(select(Product.id).where(Product.org_id==oid,or_(Product.name.icontains(q,autoescape=True),Product.sku.icontains(q,autoescape=True)))))
+        if kind=='inventory':
+            conditions.append(Stock.warehouse_id.in_(select(Warehouse.id).where(Warehouse.org_id==oid,Warehouse.name.icontains(q,autoescape=True))))
+        if kind=='offers':
+            conditions.append(Offer.supplier_id.in_(select(Supplier.id).where(Supplier.org_id==oid,Supplier.name.icontains(q,autoescape=True))))
+        if conditions:stmt=stmt.where(or_(*conditions))
+        else:error(422,'Search is not supported for this record type')
     total=s.scalar(select(func.count()).select_from(stmt.subquery()))
     col=cols[sort];stmt=stmt.order_by(col.desc() if descending else col.asc(),model.id).offset(offset).limit(limit)
     return {'items':[output(x) for x in s.scalars(stmt)],'total':total,'offset':offset,'limit':limit}

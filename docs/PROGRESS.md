@@ -170,3 +170,6 @@ Added separately approved cancellation of outstanding standalone purchase units,
 
 ## Phase A operational monitoring
 Added database-derived reorder thresholds and available-unit gaps, deduplicated daily in-app alerts, administrator refresh action, expiration reconciliation of pending/approved plans and operations, linked agent state synchronization, and worker event/expiry integration. Both workspaces expose a replenishment view. Worker remains opt-in; no automatic purchasing or external notifications. Added disposable regression tests. No migration required.
+
+## Phase A server-backed record navigation
+Added server-side search by named linked product, warehouse and supplier records, active/status filters, bounded page size and safe sort options. Both frontends use server pagination on core product, supplier, inventory, quotation and order screens; Next.js and static customer records also use it. Reduced unnecessary Next.js master-record requests for common pages. Remaining lookup dropdowns and other record pages still require dedicated bounded selectors. Added regression for sorting, pagination, linked search and tenant authorization.
