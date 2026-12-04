@@ -20,7 +20,7 @@ async function init(){try{me=await api('/auth/me')}catch{me=null} $('auth').hidd
 async function navigate(k){if(!allowed(k))return;page=k;buildNav();await render()}
 function buildNav(){
  const nav=$('nav'),tabs=$('section-tabs');nav.replaceChildren();tabs.replaceChildren();
- if(!org){const b=button('Account & organization',async()=>{page='profile';await render()},true);nav.append(b);return}
+ if(!org){const b=button('Account & organization',async()=>{page='profile';await render()},true);nav.append(b);$('breadcrumb').textContent='Account setup';return}
  if(!allowed(page))page='dashboard';
  const selected=groups.find(g=>g.pages.includes(page))||groups[0];
  for(const group of groups){

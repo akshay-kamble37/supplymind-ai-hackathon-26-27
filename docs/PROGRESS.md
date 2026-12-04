@@ -137,3 +137,5 @@ Corrected the frontend credential-display JSX parse error found in CI #27, clear
 
 ## Workspace 0.3.1 frontend hardening
 Added content-hashed static assets, explicit no-cache HTML/assets, frontend build identifier, guarded page navigation and clearer validation/error messages, warehouse directory with actual inventory balances and add/edit forms, empty-selection protection, currency input conversions, and more accessible loading/empty states. No new schema or hosted data changes. Vercel public alias previously served pre-redesign commit; production alias update requires a validated build. Browser smoke coverage is tracked separately; no assertion of all pages being defect-free.
+
+Added CI Chromium regression coverage for both local Render-style and Next.js interfaces, using fresh disposable SQLite data: registration, organization creation, eight navigation groups, warehouse create/edit, product/stock records, every exposed contextual page and mobile overflow. Tests run independently of hosted credentials. Preserved entered form values during asynchronous loading; no live user data touched. Browser CI outcome pending.

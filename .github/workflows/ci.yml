@@ -61,3 +61,23 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPPLYMIND_BACKEND_URL: http://127.0.0.1:8765
+      APP_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements-test.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: npm install --no-audit --no-fund && npm run build
+        working-directory: frontend
+      - run: python tests/browser_smoke.py
