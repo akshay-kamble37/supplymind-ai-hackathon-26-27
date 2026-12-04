@@ -79,7 +79,8 @@ def user(request:Request,s=Depends(db,scope="function")):
  if not u: error(401,'Sign in required')
  return u
 
-def org_context(org_id:str, u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+def org_context(org_id:str, request:Request, u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ if request.method not in {'GET','HEAD','OPTIONS'}: lock_org(s,org_id)
  m=s.scalar(select(Membership).where(Membership.user_id==u.id,Membership.org_id==org_id))
  if not m: error(404,'Organization not found')
  return (u,m)
@@ -225,6 +226,7 @@ MODELS={'products':Product,'warehouses':Warehouse,'inventory':Stock,'suppliers':
 def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if kind not in MODELS: error(404,'Unknown record type')
  if kind=='audit': guard(ctx,{'admin','auditor','manager'})
+ if kind=='agent_runs': return [output(x) for x in s.scalars(select(AgentRun).where(AgentRun.org_id==ctx[1].org_id,AgentRun.user_id==ctx[0].id).order_by(AgentRun.id))]
  return [output(x) for x in rows(s,MODELS[kind],ctx[1].org_id)]
 @app.get(P+'/dashboard')
 def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):

@@ -126,3 +126,6 @@ Added short-lived revocable hashed MCP credentials tied to one member and organi
 
 ## Phase A receipt-to-delivery reconciliation
 Added separately approved recovery purchase receipts, stock and reservation reconciliation, prevention of excess receipt quantities, shipment dispatch/delivery validation, delivery-time stock consumption and order/disruption status updates. Historical recovery evidence is retained; no real external purchases or payments. Migration 0017 pending; existing delivered records are not rewritten. Scope is recovery-generated purchases, not all standalone procurement commitments. Integration tests remain pending.
+
+## Phase A localization and workspace completion work
+Expanded core auth/navigation/loading label catalogs to 19 locales (English plus 18 regional), with explicit fallback for Bodo, Kashmiri, Manipuri and Santali and untranslated feature labels. Draft translations require native-speaker evaluation; no full locale coverage claim. Added scoped MCP credential and conversation UI, schedule decision controls, locale-aware number display, private agent history access, and organization locking before membership authorization on mutations. Full multilingual responses and complete translated business UI remain pending.

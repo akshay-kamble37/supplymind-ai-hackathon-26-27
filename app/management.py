@@ -93,6 +93,7 @@ def page(kind:str,limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0,le=100
     cols={c.name:c for c in model.__table__.columns}
     if sort not in cols or sort not in {'id','name','sku','code','status','created_at','at','quantity','lead_days'}:error(422,'Unsupported sort')
     stmt=select(model).where(model.org_id==oid)
+    if kind=='agent_runs':stmt=stmt.where(AgentRun.user_id==ctx[0].id)
     from sqlalchemy import or_,String
     searchable=[c for c in cols.values() if isinstance(c.type,String) and c.name in {'name','sku','code','status','kind','customer'}]
     if q and searchable:stmt=stmt.where(or_(*[c.icontains(q,autoescape=True) for c in searchable]))
