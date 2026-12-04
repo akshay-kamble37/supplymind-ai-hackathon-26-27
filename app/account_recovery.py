@@ -4,7 +4,7 @@ from email.message import EmailMessage
 from fastapi import Depends
 from pydantic import Field
 from sqlalchemy import select,delete,update
-from .db import AccountToken,LoginSession,User,now
+from .db import AccountToken,LoginSession,User,McpCredential,now
 from .main import app,db,user,email,digest,error,Schema,PH,TokenInput
 log=logging.getLogger(__name__)
 class EmailInput(Schema):
@@ -60,5 +60,6 @@ def reset(data:ResetInput,s=Depends(db,scope="function")):
     u=consume(s,data.token,'RESET_PASSWORD')
     u.password_hash=PH.hash(data.password)
     s.execute(delete(LoginSession).where(LoginSession.user_id==u.id))
+    s.execute(update(McpCredential).where(McpCredential.user_id==u.id,McpCredential.revoked_at.is_(None)).values(revoked_at=now()))
     s.execute(update(AccountToken).where(AccountToken.user_id==u.id,AccountToken.used_at.is_(None)).values(used_at=now()))
     return {'status':'password_reset','message':'Sign in using your new password.'}

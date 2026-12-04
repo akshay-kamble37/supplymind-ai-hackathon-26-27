@@ -1,7 +1,7 @@
 """Scoped master data maintenance, reporting and account controls."""
 from fastapi import Depends,Query,Response,Request
 from pydantic import Field
-from sqlalchemy import select,func,delete
+from sqlalchemy import select,func,delete,update
 from argon2.exceptions import VerificationError
 from .db import *
 from .main import app,P,db,org_context,user,guard,lock_org,owned,output,audit,error,Schema,PLAN,MODELS,PH,login_cookie,digest,COOKIE
@@ -38,6 +38,7 @@ def password(data:PasswordInput,response:Response,u=Depends(user,scope="function
     current.password_hash=PH.hash(data.new_password)
     s.execute(delete(LoginSession).where(LoginSession.user_id==u.id))
     s.execute(delete(AccountToken).where(AccountToken.user_id==u.id))
+    s.execute(update(McpCredential).where(McpCredential.user_id==u.id,McpCredential.revoked_at.is_(None)).values(revoked_at=now()))
     login_cookie(s,current,response)
     return {'status':'password_changed','other_sessions_revoked':True}
 @app.post('/api/v1/auth/revoke-other-sessions')

@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .db import *
 from .optimizer import optimize
 from .notification_service import approval_requested,status_changed
-from .auth_limits import LIMITS, consume
+from .auth_limits import LIMITS, consume, ACCOUNT_LIMITS, consume_account
 from starlette.concurrency import run_in_threadpool
 
 log=logging.getLogger('supplymind.api')
@@ -21,6 +21,7 @@ ROLES={'admin','manager','procurement','warehouse','logistics','finance','audito
 WRITE={'admin','manager','procurement','warehouse','logistics'}; APPROVE={'admin','finance'}; PLAN={'admin','manager','procurement'}
 PROD=os.getenv('APP_ENV')=='production'
 HOSTED=os.getenv('RENDER','').lower()=='true' or os.getenv('APP_ENV')=='hosted_demo'
+if os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and (os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()!='true' or not all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))):raise RuntimeError('Email verification requires configured account email delivery')
 if PROD: raise RuntimeError('Pilot release: production disabled until identity verification, rate limiting, PostgreSQL tests and security review are complete')
 @asynccontextmanager
 async def lifespan(app):
@@ -48,6 +49,12 @@ async def security(request,call_next):
  if request.method=='POST' and request.url.path in LIMITS:
   try:
    allowed,retry_after=await run_in_threadpool(consume,request.url.path,request.client.host if request.client else 'unknown')
+   if allowed and request.url.path in ACCOUNT_LIMITS:
+    try: payload=await request.json()
+    except (ValueError,UnicodeError): payload=None
+    identifier=payload.get('email') if isinstance(payload,dict) else None
+    if isinstance(identifier,str) and 0<len(identifier)<=254:
+     allowed,retry_after=await run_in_threadpool(consume_account,request.url.path,identifier)
   except SQLAlchemyError:
    return JSONResponse({'detail':'Authentication temporarily unavailable'},503,headers={'Cache-Control':'no-store'})
   if not allowed:
@@ -56,10 +63,15 @@ async def security(request,call_next):
  response=await call_next(request)
  response.headers['X-Request-ID']=correlation
  log.info('request_id=%s method=%s status=%s duration_ms=%s',correlation,request.method,response.status_code,round((time.monotonic()-started)*1000,2))
+ response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
+ if HOSTED: response.headers['Strict-Transport-Security']='max-age=31536000'
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
  response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
  if request.url.path.startswith(('/api/','/static/')) or request.url.path=='/': response.headers['Cache-Control']='no-store'
  return response
+# Bound request bytes before JSON parsing, including chunked bodies.
+from .request_bounds import RequestBounds
+app.add_middleware(RequestBounds)
 @app.exception_handler(IntegrityError)
 async def conflict(request,exc): return JSONResponse({'detail':'Conflicting or invalid record'},409)
 @app.exception_handler(SQLAlchemyError)
@@ -88,7 +100,11 @@ def user(request:Request,s=Depends(db,scope="function")):
  if not u: error(401,'Sign in required')
  return u
 
+def require_verified(u):
+ if os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and u.email_verified_at is None:error(403,'Verify your email before accessing organization records')
+
 def org_context(org_id:str, request:Request, u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ require_verified(u)
  if request.method not in {'GET','HEAD','OPTIONS'}: lock_org(s,org_id)
  m=s.scalar(select(Membership).where(Membership.user_id==u.id,Membership.org_id==org_id))
  if not m: error(404,'Organization not found')
@@ -160,6 +176,7 @@ def me(u=Depends(user,scope="function"),s=Depends(db,scope="function")):
  return {'id':u.id,'name':u.name,'email':u.email,'email_verified':u.email_verified_at is not None,'organizations':[{'id':m.org_id,'role':m.role,'name':s.get(Organization,m.org_id).name} for m in memberships]}
 @app.post('/api/v1/organizations',status_code=201)
 def create_org(data:OrgInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ require_verified(u)
  if not data.demo: error(422,'Only isolated demonstration organizations are enabled')
  o=Organization(**data.model_dump()); s.add(o); s.flush(); m=Membership(org_id=o.id,user_id=u.id,role='admin'); s.add(m); audit(s,(u,m),'organization.created',{'id':o.id}); return output(o)
 P='/api/v1/organizations/{org_id}'
@@ -170,6 +187,7 @@ def invite(data:InviteInput,ctx=Depends(org_context,scope="function"),s=Depends(
  token=secrets.token_urlsafe(32); i=Invitation(org_id=oid,email=email(data.email),role=data.role,token_hash=digest(token),expires=now()+86400); s.add(i); s.flush(); audit(s,ctx,'invitation.created',{'id':i.id,'role':i.role}); return {'token':token,'expires':i.expires,'delivery':'Copy privately to intended staff; email adapter not configured'}
 @app.post('/api/v1/invitations/accept')
 def accept(data:TokenInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ require_verified(u)
  i=s.scalar(select(Invitation).where(Invitation.token_hash==digest(data.token)).with_for_update())
  if not i or i.used or i.expires<=now() or i.email!=u.email: error(400,'Invalid, expired or mismatched invitation')
  lock_org(s,i.org_id); m=Membership(org_id=i.org_id,user_id=u.id,role=i.role); s.add(m); i.used=True; audit(s,(u,m),'invitation.accepted',{'id':i.id}); return {'org_id':i.org_id,'role':i.role}

@@ -20,8 +20,17 @@ LIMITS = {
     '/api/v1/auth/change-password': (10, 600),
 }
 
+ACCOUNT_LIMITS={'/api/v1/auth/login':(12,300),'/api/v1/auth/request-password-reset':(3,900)}
+
+def consume_account(path:str,email:str)->tuple[bool,int]:
+    limit,window=ACCOUNT_LIMITS[path]
+    return consume_key('account:'+path,email.strip().casefold(),limit,window)
+
 def consume(path: str, peer: str) -> tuple[bool, int]:
     limit, window = LIMITS[path]
+    return consume_key(path,peer,limit,window)
+
+def consume_key(path,peer,limit,window):
     now = int(time.time())
     key = hashlib.sha256((path + ':' + peer).encode()).hexdigest()
     table = AuthRateLimit.__table__

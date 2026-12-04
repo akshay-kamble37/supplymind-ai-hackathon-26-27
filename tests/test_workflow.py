@@ -112,7 +112,7 @@ def test_database_rejects_invalid_stock(setup):
 def test_login_throttle_persists_and_ignores_forwarded_header():
     with TestClient(app,client=('198.51.100.77', 50100)) as c:
         for i in range(20):
-            response=c.post('/api/v1/auth/login',json={'email':'missing@example.test','password':'invalid'},headers={**H,'X-Forwarded-For':f'203.0.113.{i+1}'})
+            response=c.post('/api/v1/auth/login',json={'email':f'missing{i}@example.test','password':'invalid'},headers={**H,'X-Forwarded-For':f'203.0.113.{i+1}'})
             assert response.status_code==401
     with TestClient(app,client=('198.51.100.77', 50101)) as c:
         response=c.post('/api/v1/auth/login',json={'email':'missing@example.test','password':'invalid'},headers=H)
@@ -174,3 +174,18 @@ def test_revoked_approver_invalidates_plan(setup):
     post(a,root+'/members/'+member+'/role',{'role':'auditor'})
     assert post(a,path+'/execute')['plan']['status']=='STALE'
     assert get(a,root+'/records/purchases')==[]
+
+def test_account_limit_across_peers():
+    import uuid
+    address=uuid.uuid4().hex+'@example.test'
+    for i in range(12):
+        with TestClient(app,client=(f'198.21.0.{i+1}',51000)) as c:
+            post(c,'/auth/login',{'email':address,'password':'wrong'},401)
+    with TestClient(app,client=('198.21.0.13',51000)) as c:
+        response=c.post('/api/v1/auth/login',json={'email':address.upper(),'password':'wrong'},headers=H)
+        assert response.status_code==429 and int(response.headers['retry-after'])>0
+
+def test_oversized_auth_request_is_rejected():
+    with TestClient(app) as c:
+        r=c.post('/api/v1/auth/login',json={'email':'size@example.test','password':'x'*20000},headers=H)
+        assert r.status_code==413
