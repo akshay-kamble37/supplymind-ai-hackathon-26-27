@@ -7,6 +7,7 @@ from .db import *
 from .main import app,P,db,org_context,guard,lock_org,owned,output,audit,error,Schema,PLAN,execute,verification
 from .intelligence import request_approval,simulation,SimulationInput
 from .operations import decide,propose,OperationInput,Procurement,ROLES_BY_KIND
+from .notifications import send,NotificationInput
 
 class RunRef(Schema):
     run_id:str=Field(min_length=1,max_length=36)
@@ -48,7 +49,8 @@ ACTIONS={
  'submit_purchase_order':(OperationRef,PLAN,'Execute an approved internal procurement commitment; no external order is sent',lambda d,c,s:approved_operation(d,c,s,'PROCUREMENT_DRAFT')),
  'update_shipment_status':(OperationRef,ROLES_BY_KIND['SHIPMENT_STATUS'],'Apply an approved recorded shipment status transition',lambda d,c,s:approved_operation(d,c,s,'SHIPMENT_STATUS')),
  'create_simulation':(SimulationInput,None,'Persist a new isolated scenario simulation',lambda d,c,s:simulation(d,c,s)),
- 'create_disruption_ticket':(Incident,PLAN,'Create an internal incident or reuse an existing open incident',incident)
+ 'create_disruption_ticket':(Incident,PLAN,'Create an internal incident or reuse an existing open incident',incident),
+ 'send_notification':(NotificationInput,{'admin','manager'},'Deliver an in-app notification to an authorized organization member',lambda d,c,s:send(d,c,s))
 }
 class Invocation(Schema):
     arguments:dict

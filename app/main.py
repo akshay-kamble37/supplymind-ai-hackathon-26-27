@@ -11,6 +11,7 @@ from sqlalchemy import select, text, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .db import *
 from .optimizer import optimize
+from .notification_service import approval_requested,status_changed
 from .auth_limits import LIMITS, consume
 from starlette.concurrency import run_in_threadpool
 
@@ -119,7 +120,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0006_knowledge': error(503,'Database schema upgrade required')
+  if revision!='0007_notifications': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
@@ -241,7 +242,9 @@ def simulate(data:ScenarioInput,ctx=Depends(org_context,scope="function"),s=Depe
 def plan(data:PlanInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); snap=snapshot(s,oid,data.order_id)
  if snap['order']['status']!='OPEN': error(409,'Order already planned')
- result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']}); return output(p)
+ result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']})
+ if p.status=='AWAITING_APPROVAL': approval_requested(s,oid,ctx[0].id,p.id,'recovery plan')
+ return output(p)
 @app.post(P+'/plans/{plan_id}/approve')
 def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
@@ -250,13 +253,13 @@ def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  if p.expires<=now(): p.status='EXPIRED'
  elif p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)): p.status='STALE'
  else: p.status='APPROVED'; p.approver_id=ctx[0].id
- audit(s,ctx,'plan.approval_result',{'id':p.id,'status':p.status}); return output(p)
+ audit(s,ctx,'plan.approval_result',{'id':p.id,'status':p.status}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); return output(p)
 @app.post(P+'/plans/{plan_id}/reject')
 def reject(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
  if p.creator_id==ctx[0].id: error(403,'Separate approver required')
  if p.status!='AWAITING_APPROVAL': error(409,'Plan not awaiting approval')
- p.status='REJECTED'; audit(s,ctx,'plan.rejected',{'id':p.id}); return output(p)
+ p.status='REJECTED'; audit(s,ctx,'plan.rejected',{'id':p.id}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); return output(p)
 def verify(s,p):
  purchases=list(s.scalars(select(Purchase).where(Purchase.org_id==p.org_id,Purchase.plan_id==p.id))); reservations=list(s.scalars(select(Reservation).where(Reservation.org_id==p.org_id,Reservation.plan_id==p.id))); shipment=s.scalar(select(Shipment).where(Shipment.org_id==p.org_id,Shipment.plan_id==p.id))
  expected_p=sorted((x['offer_id'],x['quantity'],x['cost_paise']) for x in p.proposal['purchases']); actual_p=sorted((x.offer_id,x.quantity,x.cost_paise) for x in purchases); expected_r=sorted((x['stock_id'],x['quantity']) for x in p.proposal['allocations']); actual_r=sorted((x.stock_id,x.quantity) for x in reservations)
@@ -279,7 +282,7 @@ def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
   if d.order_id==order.id: d.status='RECOVERY_PLANNED'
  s.flush(); evidence=verify(s,p)
  if not evidence['verified']: error(500,'Execution verification failed; rolled back')
- p.status='VERIFIED'; audit(s,ctx,'plan.verified',{'id':p.id,**evidence}); return {'plan':output(p),'verification':evidence,'replayed':False}
+ p.status='VERIFIED'; audit(s,ctx,'plan.verified',{'id':p.id,**evidence}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); return {'plan':output(p),'verification':evidence,'replayed':False}
 @app.get(P+'/plans/{plan_id}/verify')
 def verification(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  p=owned(s,Plan,plan_id,ctx[1].org_id); return verify(s,p)
@@ -314,4 +317,5 @@ from . import intelligence
 
 from . import knowledge
 
+from . import notifications
 from . import action_gateway

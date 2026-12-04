@@ -4,6 +4,7 @@ from pydantic import Field
 from sqlalchemy import select
 from fastapi import Depends
 from .db import *
+from .notification_service import approval_requested,status_changed
 from .main import app, P, db, org_context, guard, lock_org, owned, audit, output, error, PLAN, APPROVE, Schema, MODELS
 
 class Transfer(Schema):
@@ -68,7 +69,7 @@ def propose(data:OperationInput,ctx=Depends(org_context,scope="function"),s=Depe
         if old.creator_id!=ctx[0].id or old.payload['action']!=action: error(409,'Request key already used')
         return output(old)
     op=BusinessOperation(org_id=oid,kind=action['kind'],status='AWAITING_APPROVAL',payload={'action':action,'preview':preview(s,oid,action)},creator_id=ctx[0].id,request_key=data.request_key)
-    s.add(op); s.flush(); audit(s,ctx,'operation.proposed',{'id':op.id,'kind':op.kind}); return output(op)
+    s.add(op); s.flush(); audit(s,ctx,'operation.proposed',{'id':op.id,'kind':op.kind}); approval_requested(s,oid,ctx[0].id,op.id,'operation'); return output(op)
 @app.post(P+'/operations/{operation_id}/{decision}')
 def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id; org=lock_org(s,oid); op=owned(s,BusinessOperation,operation_id,oid)
@@ -106,7 +107,7 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
                 shipment=owned(s,Shipment,action['shipment_id'],oid); shipment.status=action['status']
                 s.add(ShipmentEvent(org_id=oid,shipment_id=shipment.id,operation_id=op.id,status=shipment.status)); result.update({'shipment_id':shipment.id,'status':shipment.status})
             op.result=result; op.status='EXECUTED'; s.flush()
-    audit(s,ctx,'operation.'+decision,{'id':op.id,'status':op.status}); return output(op)
+    audit(s,ctx,'operation.'+decision,{'id':op.id,'status':op.status}); status_changed(s,oid,op.creator_id,ctx[0].id,op.id,'operation',op.status); return output(op)
 @app.post(P+'/disruptions/detect')
 def detect(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); created=[]

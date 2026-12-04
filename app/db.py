@@ -198,3 +198,16 @@ class KnowledgeChunk(ID,OrgID,Base):
     embedding:Mapped[list|None]=mapped_column(JSON,nullable=True)
     embedding_model:Mapped[str|None]=mapped_column(String(120),nullable=True)
     __table_args__=(UniqueConstraint('document_id','sequence'),)
+
+class Notification(ID,OrgID,Base):
+    __tablename__='notifications'
+    recipient_id:Mapped[str]=mapped_column(ForeignKey('users.id'),index=True)
+    sender_id:Mapped[str|None]=mapped_column(ForeignKey('users.id'),nullable=True)
+    kind:Mapped[str]=mapped_column(String(40))
+    title:Mapped[str]=mapped_column(String(160))
+    message:Mapped[str]=mapped_column(Text)
+    reference_id:Mapped[str|None]=mapped_column(String(36),nullable=True)
+    request_key:Mapped[str]=mapped_column(String(100))
+    created_at:Mapped[int]=mapped_column(default=now)
+    read_at:Mapped[int|None]=mapped_column(nullable=True)
+    __table_args__=(UniqueConstraint('org_id','recipient_id','request_key'),)
