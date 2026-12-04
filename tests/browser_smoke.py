@@ -64,6 +64,11 @@ def browser_flow(browser,url,tag):
     fill_form(page,'Add product' if tag=='render' else 'Create product',{'Name' if tag=='render' else 'Product name':'Test component','SKU':'LOCAL-001'})
     expect(page.get_by_role('cell',name='Test component',exact=True)).to_be_visible(timeout=20000)
     wait_ui(page)
+    search=page.get_by_label('Search records',exact=True)
+    search.fill('Test component')
+    page.get_by_role('button',name='Apply filters',exact=True).click()
+    wait_ui(page)
+    expect(page.get_by_role('cell',name='Test component',exact=True)).to_be_visible()
     tab(page,'Stock overview');wait_ui(page)
     stock=page.locator('form').filter(has=page.get_by_role('button',name='Record stock' if tag=='render' else 'Save stock',exact=True)).first
     stock.get_by_label('Product',exact=True).select_option(label='Test component')
@@ -73,6 +78,13 @@ def browser_flow(browser,url,tag):
     expect(page.get_by_role('row').filter(has=page.get_by_role('cell',name='Test component',exact=True)).get_by_role('cell',name='120',exact=True).first).to_be_visible(timeout=20000)
     wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
+    nav(page,'Logistics');wait_ui(page);tab(page,'Route planning');wait_ui(page)
+    fill_form(page,'Save route matrix',{'Matrix name':'Local route','Vehicle capacity':'10','Deadline minutes':'60','Depot name':'Main depot','Stop 2 name':'Customer stop','Stop 2 demand':'5','Travel minutes 1 to 2':'12','Travel minutes 2 to 1':'15'})
+    expect(page.get_by_role('heading',name='Local route',exact=True)).to_be_visible(timeout=20000)
+    wait_ui(page)
+    page.get_by_role('button',name='Optimize route',exact=True).click()
+    expect(page.get_by_text('27 travel minutes',exact=True)).to_be_visible(timeout=20000)
+    wait_ui(page)
     # Visit every exposed contextual page, checking navigation and API errors.
     visited=[]
     for group in ('Overview','Orders','Inventory','Procurement','Logistics','Planning','Approvals','Settings'):

@@ -286,7 +286,7 @@ def test_monitoring_threshold_and_expiry(setup):
 def test_paged_record_search_sort_and_tenant_scope(setup):
     a,f,o,root,order=setup
     for name,sku in [('Alpha component','ZZ-ALPHA'),('Beta component','ZZ-BETA')]:
-        post(a,root+'/products',{'name':name,'sku':sku},201)
+        post(a,root+'/products',{'name':name,'sku':sku})
     rows=get(a,root+'/records-page/products?q=component&sort=name&descending=true&limit=1')
     assert rows['total']==2 and rows['items'][0]['name']=='Beta component'
     rows=get(a,root+'/records-page/products?q=component&sort=name&descending=true&limit=1&offset=1')

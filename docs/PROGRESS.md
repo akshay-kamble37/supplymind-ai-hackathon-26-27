@@ -176,3 +176,6 @@ Added server-side search by named linked product, warehouse and supplier records
 
 ## Phase A route planning interface
 Replaced raw travel-matrix JSON in Next.js and added the missing structured static workspace route editor. Supports two to twelve named stops, per-stop demand, vehicle capacity, deadline, directional measured travel times, fixed zero diagonal, backend validation and visible optimized-route result. No live geographic routing claims. CI pending.
+
+## Phase A structured governed-tool forms
+Replaced raw action-tool JSON entry with typed controls derived from the registered schemas, tenant-scoped record selectors, status-filtered approval targets, automatic request keys and rupee conversion. Added browser regression for actual route creation/optimization and server-backed product search. Corrected the pagination regression's expected product-creation HTTP status. CI pending.

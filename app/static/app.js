@@ -68,6 +68,40 @@ function pagination(kind,data){
 function field(name,label,type='text',opts={}){return {name,label,type,...opts}}
 function form(fields,label,fn){let f=node('form',undefined,'form-grid');for(let x of fields){let l=node('label',x.label),i=node(x.options?'select':'input');i.name=x.name;i.id='field-'+crypto.randomUUID();l.htmlFor=i.id;i.setAttribute('aria-label',x.label);i.required=x.required!==false;if(x.options){const placeholder=node('option',x.options.length?'Choose '+x.label.toLowerCase():'No '+x.label.toLowerCase()+' available');placeholder.value='';placeholder.selected=true;placeholder.disabled=i.required; i.append(placeholder);for(let o of x.options){let p=node('option',o.label);p.value=o.value;i.append(p)}}else{i.type=x.type;if(x.type==='number'){i.min=x.min??0;i.step=x.step??1}if(x.value!==undefined)i.value=x.value;if(x.placeholder)i.placeholder=x.placeholder;if(x.maxLength)i.maxLength=x.maxLength}l.append(i);f.append(l)}let b=node('button',label);f.append(b);if(fields.some(x=>x.required!==false&&x.options&&!x.options.length)){b.disabled=true;f.append(node('p','Complete the required records in the related section before continuing.','form-hint'))}f.addEventListener('submit',e=>{e.preventDefault();run(b,async()=>{let d=Object.fromEntries(new FormData(f));for(let x of fields){if(x.required===false&&(d[x.name]===''||d[x.name]===undefined)){delete d[x.name];continue}if(x.type==='number')d[x.name]=Number(d[x.name]);}await fn(d)})});return f}
 const opt=(rows,label='name')=>rows.map(r=>({value:r.id,label:r[label]??r.id}));
+const toolRecordKinds={run_id:'agent_runs',plan_id:'plans',operation_id:'operations',offer_id:'offers',order_id:'orders',stock_id:'inventory',reservation_id:'manual_reservations',supplier_id:'suppliers',product_id:'products',shipment_id:'shipments',provider_id:'transport-providers',disabled_offer_id:'offers',disabled_warehouse_id:'warehouses',recipient_id:'team'};
+const toolFieldLabels={run_id:'Analysis run',plan_id:'Recovery plan',operation_id:'Approved operation',offer_id:'Supplier quotation',order_id:'Customer order',stock_id:'Inventory record',reservation_id:'Stock reservation',supplier_id:'Supplier',product_id:'Product',shipment_id:'Shipment',provider_id:'Transport provider',disabled_offer_id:'Unavailable supplier quotation',disabled_warehouse_id:'Unavailable warehouse',recipient_id:'Team member',budget_paise:'Budget (₹)'};
+function toolOptions(name,key,lookup){
+ const records=lookup[toolRecordKinds[key]]??[];
+ const operations={transfer_inventory:['TRANSFER'],receive_inventory:['RECEIPT','PURCHASE_RECEIPT','STANDALONE_RECEIPT'],submit_purchase_order:['PROCUREMENT_DRAFT'],cancel_purchase_order:['PROCUREMENT_DRAFT'],update_shipment_status:['SHIPMENT_STATUS'],reschedule_shipment:['SHIPMENT_SCHEDULE']};
+ let selected=records.filter(r=>{
+  if(key==='operation_id'){if(!operations[name]?.includes(r.kind))return false;return name==='cancel_purchase_order'?['AWAITING_APPROVAL','APPROVED','STALE','EXPIRED'].includes(r.status):r.status==='APPROVED'}
+  if(key==='run_id')return r.status==='COMPLETED';
+  if(key==='plan_id'&&name==='execute_recovery_plan')return r.status==='APPROVED';
+  if(key==='plan_id'&&name==='create_shipment')return r.status==='VERIFIED';
+  if(key==='reservation_id')return r.status==='ACTIVE';
+  return true
+ });
+ return selected.map(r=>{let label=r.name??r.customer??r.title??r.kind??r.status??r.id;
+ if(key==='stock_id')label=(lookup.products?.find(x=>x.id===r.product_id)?.name??'Product')+' · '+(lookup.warehouses?.find(x=>x.id===r.warehouse_id)?.name??'Warehouse')+' · '+(r.quantity-r.reserved)+' available';
+ if(key==='offer_id'||key==='disabled_offer_id')label=(lookup.suppliers?.find(x=>x.id===r.supplier_id)?.name??'Supplier')+' · '+(lookup.products?.find(x=>x.id===r.product_id)?.name??'Product')+' · '+rupee(r.price_paise);
+ return {value:String(r.user_id??r.id),label:String(label)+(r.status?' · '+r.status:'')+' · '+String(r.id??r.user_id).slice(0,8)}})
+}
+function schemaFields(action,lookup){
+ const schema=action.input_schema,fields=[];
+ for(const [key,raw] of Object.entries(schema.properties??{})){
+  if(key==='request_key')continue;
+  const def=raw.anyOf?.find(x=>x.type!=='null')??raw;
+  const required=(schema.required??[]).includes(key);
+  const label=toolFieldLabels[key]??pretty(key);
+  if(toolRecordKinds[key])fields.push(field(key,label,'text',{options:toolOptions(action.name,key,lookup),required}));
+  else if(Array.isArray(def.enum))fields.push(field(key,label,'text',{options:def.enum.map(v=>({value:String(v),label:pretty(String(v).toLowerCase())})),required}));
+  else if(def.type==='string')fields.push(field(key,label,'text',{required,maxLength:def.maxLength,value:raw.default??undefined}));
+  else if(def.type==='integer'||def.type==='number'){
+   let min=def.minimum??(def.exclusiveMinimum!==undefined?def.exclusiveMinimum+1:0);
+   fields.push(field(key,label,'number',{required,min:key==='budget_paise'?min/100:min,step:key==='budget_paise'?.01:def.type==='integer'?1:'any',value:raw.default??undefined}))
+  }else throw Error('Unsupported tool field: '+key)
+ }return fields
+}
 async function render(){
  content.replaceChildren();$('heading').textContent=org?views[page]:'Set up your workspace';$('identity').textContent=me?me.name+(org?' · '+org.name+' · '+pretty(org.role):''):'';
  $('settings-controls').hidden=!!org&&page!=='profile';$('refresh').hidden=!org;
@@ -158,13 +192,17 @@ async function render(){
   }return;
  }
  if(page==='actiontools'){
-  content.append(node('p','Only tools permitted by your current role are listed. The server independently checks approval, scope and constraints.'));
-  const actions=await api(path('/action-tools'));
+  content.append(node('p','Select the required business records. Approval and authorization are checked again by the server.','page-description'));
+  const actions=await api(path('/action-tools')),lookup={};
+  await Promise.all([...new Set(Object.values(toolRecordKinds))].map(async k=>{lookup[k]=k==='team'?await api(path('/team-members')):await records(k)}));
   for(const action of actions){
-   const c=node('section',undefined,'plan');c.append(node('h2',action.name),node('p',action.description));
-   const f=node('form',undefined,'form-grid');const args=node('textarea');args.required=true;args.value='{}';args.setAttribute('aria-label','JSON arguments for '+action.name);
-   const schema=node('details');schema.append(node('summary','Input schema'),node('pre',JSON.stringify(action.input_schema,null,2)));c.append(schema);
-   const b=node('button','Invoke tool');f.append(args,b);f.addEventListener('submit',e=>{e.preventDefault();run(b,async()=>{let values;try{values=JSON.parse(args.value)}catch{throw Error('Enter valid JSON arguments')}const r=await api(path('/action-tools/'+action.name),{arguments:values});c.append(node('pre',JSON.stringify(r,null,2)))} )});c.append(f);content.append(c);
+   const c=node('section',undefined,'plan');c.append(node('h2',pretty(action.name)),node('p',action.description));
+   let requestKey=crypto.randomUUID();
+   c.append(form(schemaFields(action,lookup),'Invoke '+pretty(action.name),async d=>{
+    if('budget_paise'in d)d.budget_paise=Math.round(d.budget_paise*100);
+    if('request_key'in action.input_schema.properties)d.request_key=requestKey;
+    const result=await api(path('/action-tools/'+encodeURIComponent(action.name)),{arguments:d});requestKey=crypto.randomUUID();await render();status.textContent='Operation completed. Review the updated business records.';content.append(evidence(result))
+   }));content.append(c)
   }return;
  }
  if(page==='knowledge'){
