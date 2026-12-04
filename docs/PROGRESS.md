@@ -93,3 +93,6 @@ Added configured reorder level, penalty scenario, comparable simulation savings,
 
 ## Logistics and tool-name coverage
 Added persisted approved internal schedule requests, carrier capacity/deadline validation, schedule history, idempotent retrieval of shipments created by verified recovery execution, and configured single-leg carrier choice. These are demo-only, not live carrier integration or geographic multi-stop route optimization. 35 read-only and 18 action entries (53 total). Original 50 names are represented, but several have narrower semantics, and source implementation is not final verified release. Migration 0009 additive.
+
+## Durable workflow queue and fictional dataset
+Added additive migration 0010, shortage-driven durable queue with snapshot deduplication, explicitly processed read-only jobs, and deterministic fictional dataset generation (20 products, 4 warehouses, 12 suppliers, 15 customers, 80 stocks, 240 offers, 20 rules, 120 orders, 5 carriers plus computed incidents). This is not a continuous worker or the entire specified dataset; no auto execution or real supplier data. UI exposes both features. Tests/deployment not verified.

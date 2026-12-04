@@ -252,3 +252,15 @@ class ShipmentSchedule(ID,OrgID,Base):
     cost_paise:Mapped[int]=mapped_column(BigInteger)
     created_at:Mapped[int]=mapped_column(default=now)
     __table_args__=(CheckConstraint('ready_days >= 0 AND arrival_days >= ready_days AND cost_paise >= 0'),)
+
+class WorkflowJob(ID,OrgID,Base):
+    __tablename__='workflow_jobs'
+    order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+    requested_by:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    workflow:Mapped[str]=mapped_column(String(30))
+    status:Mapped[str]=mapped_column(String(30))
+    snapshot_hash:Mapped[str]=mapped_column(String(64))
+    run_id:Mapped[str|None]=mapped_column(ForeignKey('agent_runs.id'),nullable=True)
+    created_at:Mapped[int]=mapped_column(default=now)
+    completed_at:Mapped[int|None]=mapped_column(nullable=True)
+    __table_args__=(UniqueConstraint('org_id','order_id','workflow','snapshot_hash'),)
