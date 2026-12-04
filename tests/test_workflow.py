@@ -295,3 +295,22 @@ def test_paged_record_search_sort_and_tenant_scope(setup):
     stocks=get(a,root+'/records-page/inventory?q='+warehouse['name'].replace(' ','%20'))
     assert stocks['total']>=1
     assert o.get('/api/v1'+root+'/records-page/products').status_code==404
+
+def test_quotation_response_and_governed_selection(setup):
+    a,f,o,root,order=setup
+    offer=get(a,root+'/records/offers')[0]
+    request=post(a,root+'/quote-requests',{'supplier_id':offer['supplier_id'],'product_id':offer['product_id'],'quantity':1,'deadline_days':3650,'request_key':'quote-response-test-001'},201)
+    url=root+'/quote-requests/'+request['id']
+    post(a,url+'/select',expected=409)
+    post(o,url+'/response',{'offer_id':offer['id'],'reference':'Test quote'},404)
+    recorded=post(a,url+'/response',{'offer_id':offer['id'],'reference':'Test recorded supplier quote'})
+    assert recorded['request']['status']=='RESPONSE_RECORDED'
+    selected=post(a,url+'/select')
+    assert selected['operation']['status']=='AWAITING_APPROVAL'
+    assert post(a,url+'/select')['replayed']
+    assert get(a,root+'/dashboard')['committed_paise']==0
+    op=root+'/operations/'+selected['operation']['id']
+    post(a,op+'/execute',expected=409)
+    post(f,op+'/approve');assert post(a,op+'/execute')['status']=='EXECUTED'
+    assert get(a,root+'/dashboard')['committed_paise']==offer['price_paise']
+    assert get(a,root+'/quotation-register')[0]['purchase_operation_id']==selected['operation']['id']

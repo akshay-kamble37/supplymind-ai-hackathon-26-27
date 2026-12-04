@@ -18,6 +18,9 @@ class QuoteInput(Schema):
     quantity:int=Field(gt=0,le=10**7)
     deadline_days:int=Field(gt=0,le=3650)
     request_key:str=Field(min_length=8,max_length=80)
+class QuoteResponseInput(Schema):
+    offer_id:str
+    reference:str=Field(min_length=1,max_length=160)
 class RuleInput(Schema):
     product_id:str
     daily_demand:int=Field(ge=0,le=10**7)
@@ -64,6 +67,63 @@ def quote(data:QuoteInput,ctx=Depends(org_context,scope="function"),s=Depends(db
         return output(old)
     row=QuoteRequest(org_id=oid,creator_id=ctx[0].id,status='INTERNAL_REQUESTED',**data.model_dump())
     s.add(row);s.flush();audit(s,ctx,'quotation.requested',{'id':row.id,'external_dispatch':False});return output(row)
+
+def quote_evidence(s,oid,quote_id,action):
+    return s.scalar(select(Audit).where(Audit.org_id==oid,Audit.action==action,Audit.detail['quote_id'].as_string()==quote_id).order_by(Audit.at.desc(),Audit.id.desc()).limit(1))
+
+def quote_terms(offer):
+    return {'offer_id':offer.id,'supplier_id':offer.supplier_id,'product_id':offer.product_id,'price_paise':offer.price_paise,'capacity':offer.capacity,'lead_days':offer.lead_days}
+
+@app.get(P+'/quotation-register')
+def quotation_register(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
+    result=[]
+    for q in s.scalars(select(QuoteRequest).where(QuoteRequest.org_id==oid).order_by(QuoteRequest.created_at.desc(),QuoteRequest.id).limit(200)):
+        supplier=owned(s,Supplier,q.supplier_id,oid);product=owned(s,Product,q.product_id,oid)
+        response=quote_evidence(s,oid,q.id,'quotation.response_recorded')
+        selection=quote_evidence(s,oid,q.id,'quotation.selected')
+        result.append({**output(q),'supplier':supplier.name,'product':product.name,'response':response.detail if response else None,'purchase_operation_id':selection.detail['operation_id'] if selection else None})
+    return result
+
+@app.post(P+'/quote-requests/{quote_id}/response')
+def record_quote_response(quote_id:str,data:QuoteResponseInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,PLAN);oid=ctx[1].org_id;demo(s,oid);q=owned(s,QuoteRequest,quote_id,oid)
+    if q.status!='INTERNAL_REQUESTED':error(409,'Quotation request is not awaiting a response')
+    offer=owned(s,Offer,data.offer_id,oid)
+    if offer.supplier_id!=q.supplier_id or offer.product_id!=q.product_id:error(422,'Quotation must match the requested supplier and product')
+    if not owned(s,Supplier,q.supplier_id,oid).active:error(409,'Supplier inactive')
+    reference=data.reference.strip()
+    if not reference:error(422,'Response reference required')
+    terms=quote_terms(offer)
+    detail={'quote_id':q.id,'reference':reference,'terms':terms,'requested_units':q.quantity,'deadline_days':q.deadline_days,'eligible':offer.capacity>=q.quantity and offer.lead_days<=q.deadline_days}
+    q.status='RESPONSE_RECORDED';audit(s,ctx,'quotation.response_recorded',detail);s.flush()
+    return {'request':output(q),'response':detail}
+
+@app.post(P+'/quote-requests/{quote_id}/select')
+def select_quote(quote_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    from .operations import propose,OperationInput,Procurement
+    guard(ctx,PLAN);oid=ctx[1].org_id;demo(s,oid);q=owned(s,QuoteRequest,quote_id,oid)
+    if q.status=='SELECTED':
+        selected=quote_evidence(s,oid,q.id,'quotation.selected')
+        if not selected:error(409,'Selection ledger missing')
+        return {'request':output(q),'operation':output(owned(s,BusinessOperation,selected.detail['operation_id'],oid)),'replayed':True}
+    if q.status!='RESPONSE_RECORDED':error(409,'Record a response before selecting a quotation')
+    response=quote_evidence(s,oid,q.id,'quotation.response_recorded')
+    if not response:error(409,'Response ledger missing')
+    terms=response.detail['terms'];offer=owned(s,Offer,terms['offer_id'],oid)
+    if quote_terms(offer)!=terms:error(409,'Quotation terms changed; create a fresh request')
+    if offer.capacity<q.quantity or offer.lead_days>q.deadline_days:error(409,'Quotation cannot meet requested quantity or deadline')
+    operation=propose(OperationInput(request_key='quote-selection:'+q.id,action=Procurement(kind='PROCUREMENT_DRAFT',offer_id=offer.id,quantity=q.quantity)),ctx,s)
+    q.status='SELECTED';audit(s,ctx,'quotation.selected',{'quote_id':q.id,'operation_id':operation['id']});s.flush()
+    return {'request':output(q),'operation':operation,'replayed':False}
+
+@app.post(P+'/quote-requests/{quote_id}/decline')
+def decline_quote(quote_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,PLAN);oid=ctx[1].org_id;demo(s,oid);q=owned(s,QuoteRequest,quote_id,oid)
+    if q.status=='DECLINED':return output(q)
+    if q.status not in ('INTERNAL_REQUESTED','RESPONSE_RECORDED'):error(409,'Selected quotations require procurement cancellation')
+    q.status='DECLINED';audit(s,ctx,'quotation.declined',{'quote_id':q.id});return output(q)
+
 @app.post(P+'/business-rules')
 def rule(data:RuleInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'});oid=ctx[1].org_id;demo(s,oid);owned(s,Product,data.product_id,oid)

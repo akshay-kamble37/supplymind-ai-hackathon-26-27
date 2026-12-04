@@ -172,8 +172,18 @@ async function render(){
   for(const r of await records('manual_reservations')){let c=node('section',undefined,'plan');c.append(node('h2',r.status+' · '+r.quantity+' units'),node('p',r.order_id));if(r.status==='ACTIVE'&&['admin','manager','warehouse'].includes(org.role))c.append(button('Release reservation',async()=>{await api(path('/manual-reservations/'+r.id+'/release'),{});await render()}));content.append(c)}return;
  }
  if(page==='quote_requests'){
-  if(['admin','manager','procurement'].includes(org.role))content.append(form([field('supplier_id','Supplier','text',{options:opt(await records('suppliers'))}),field('product_id','Product','text',{options:opt(await records('products'))}),field('quantity','Units','number',{min:1}),field('deadline_days','Deadline days','number',{min:1})],'Create internal quotation request',async d=>{await api(path('/quote-requests'),{...d,request_key:crypto.randomUUID()});await render()}));
-  content.append(table(await records('quote_requests')));return;
+  const canEdit=['admin','manager','procurement'].includes(org.role);
+  const [suppliers,products,offers,requests]=await Promise.all([records('suppliers'),records('products'),records('offers'),api(path('/quotation-register'))]);
+  if(canEdit)content.append(form([field('supplier_id','Supplier','text',{options:opt(suppliers.filter(x=>x.active))}),field('product_id','Product','text',{options:opt(products)}),field('quantity','Units','number',{min:1}),field('deadline_days','Deadline days','number',{min:1})],'Create quotation request',async d=>{await api(path('/quote-requests'),{...d,request_key:crypto.randomUUID()});await render()}));
+  content.append(node('p','Record supplier quotations in Supplier quotations first, then link the recorded response here. Selecting a response creates a purchase request that still requires separate approval.','page-description'));
+  for(const q of requests){const c=node('section',undefined,'setup-card');c.append(node('h2',q.supplier+' · '+q.product),node('p',q.quantity+' units · '+q.deadline_days+' day deadline · '+pretty(q.status.toLowerCase())));
+   if(q.response){const t=q.response.terms;c.append(node('p',rupee(t.price_paise)+' per unit · '+t.capacity+' available · '+t.lead_days+' days'),node('p','Reference: '+q.response.reference),node('p',q.response.eligible?'Recorded response meets quantity and deadline.':'Recorded response does not meet quantity or deadline.','note'))}
+   if(canEdit&&q.status==='INTERNAL_REQUESTED')c.append(form([field('offer_id','Recorded quotation','text',{options:offers.filter(o=>o.supplier_id===q.supplier_id&&o.product_id===q.product_id).map(o=>({value:o.id,label:rupee(o.price_paise)+' · '+o.capacity+' units · '+o.lead_days+' days'}))}),field('reference','Supplier response reference','text',{maxLength:160})],'Record response',async d=>{await api(path('/quote-requests/'+q.id+'/response'),d);await render()}));
+   if(canEdit&&q.status==='RESPONSE_RECORDED'&&q.response?.eligible)c.append(button('Select and request approval',async()=>{await api(path('/quote-requests/'+q.id+'/select'),{});await render()}));
+   if(canEdit&&['INTERNAL_REQUESTED','RESPONSE_RECORDED'].includes(q.status))c.append(button('Decline quotation',async()=>{await api(path('/quote-requests/'+q.id+'/decline'),{});await render()},true));
+   if(q.purchase_operation_id)c.append(jump('Review purchase approval','operations'));content.append(c)
+  }
+  if(!requests.length)content.append(node('p','No quotation requests yet.','empty-state'));return;
  }
  if(page==='business_rules'){
   if(['admin','manager'].includes(org.role))content.append(form([field('product_id','Product','text',{options:opt(await records('products'))}),field('daily_demand','Daily demand','number'),field('replenishment_days','Replenishment days','number'),field('safety_stock','Safety stock','number'),field('penalty_paise_per_unit_day','Penalty per unit/day (paise)','number')],'Save rule',async d=>{await api(path('/business-rules'),d);await render()}));

@@ -181,3 +181,6 @@ Replaced raw travel-matrix JSON in Next.js and added the missing structured stat
 Replaced raw action-tool JSON entry with typed controls derived from the registered schemas, tenant-scoped record selectors, status-filtered approval targets, automatic request keys and rupee conversion. Added browser regression for actual route creation/optimization and server-backed product search. Corrected the pagination regression's expected product-creation HTTP status. CI pending.
 
 Corrected typed action selectors to use business-record IDs except for notification recipients, which use member user IDs. This preserves the distinction between a workflow run and the user who created it.
+
+## Phase A quotation response and selection
+Connected quotation requests to immutable audit-backed recorded offer terms and response references. Added tenant-scoped response capture, eligibility checks, decline, and idempotent selection that creates an existing governed procurement draft. Changed offer terms require a fresh request; selecting a quote does not spend budget or dispatch a supplier order. Both workspaces show response terms and selection controls. Register currently returns the latest 200 requests. No external communication or schema migration. Added regression for authorization, replay and approval.
