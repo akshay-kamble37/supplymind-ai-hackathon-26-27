@@ -123,3 +123,6 @@ Added optional loopback-only model adapter for local tool selection and 768-dime
 
 ## Phase A MCP scope and governance diagnostics
 Added short-lived revocable hashed MCP credentials tied to one member and organization, scoped read-only API routes, FastMCP registry resource, and no cookie sharing. Added request IDs and duration logs without request payloads, and synchronization of linked agent-run approval/execution state. Migration 0016 additive; hosted MCP transport remains local stdio only and must be verified. No automatic financial execution or credentials generated in this session.
+
+## Phase A receipt-to-delivery reconciliation
+Added separately approved recovery purchase receipts, stock and reservation reconciliation, prevention of excess receipt quantities, shipment dispatch/delivery validation, delivery-time stock consumption and order/disruption status updates. Historical recovery evidence is retained; no real external purchases or payments. Migration 0017 pending; existing delivered records are not rewritten. Scope is recovery-generated purchases, not all standalone procurement commitments. Integration tests remain pending.

@@ -127,7 +127,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0016_mcp_credentials': error(503,'Database schema upgrade required')
+  if revision!='0017_receipts': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):

@@ -16,6 +16,11 @@ class Receipt(Schema):
     kind:Literal['RECEIPT']
     stock_id:str
     quantity:int=Field(gt=0,le=10**7)
+class RecoveryReceipt(Schema):
+    kind:Literal['PURCHASE_RECEIPT']
+    purchase_id:str
+    stock_id:str
+    quantity:int=Field(gt=0,le=10**7)
 class Procurement(Schema):
     kind:Literal['PROCUREMENT_DRAFT']
     offer_id:str
@@ -26,16 +31,19 @@ class Tracking(Schema):
     status:Literal['IN_TRANSIT','DELAYED','DELIVERED']
 class OperationInput(Schema):
     request_key:str=Field(min_length=8,max_length=80)
-    action:Annotated[Transfer|Receipt|Procurement|Tracking,Field(discriminator='kind')]
+    action:Annotated[Transfer|Receipt|RecoveryReceipt|Procurement|Tracking,Field(discriminator='kind')]
 class TransportInput(Schema):
     name:str=Field(min_length=1,max_length=120)
     capacity:int=Field(gt=0,le=10**7)
     cost_paise:int=Field(ge=0,le=10**14)
     lead_days:int=Field(ge=0,le=3650)
-ROLES_BY_KIND={'TRANSFER':{'admin','manager','warehouse'},'RECEIPT':{'admin','manager','warehouse'},'PROCUREMENT_DRAFT':PLAN,'SHIPMENT_STATUS':{'admin','manager','logistics'}}
+ROLES_BY_KIND={'TRANSFER':{'admin','manager','warehouse'},'RECEIPT':{'admin','manager','warehouse'},'PURCHASE_RECEIPT':{'admin','manager','warehouse'},'PROCUREMENT_DRAFT':PLAN,'SHIPMENT_STATUS':{'admin','manager','logistics'}}
 NEXT={'PLANNED':{'IN_TRANSIT','DELAYED'},'IN_TRANSIT':{'DELAYED','DELIVERED'},'DELAYED':{'IN_TRANSIT','DELIVERED'},'DELIVERED':set()}
 def preview(s,oid,action):
     kind=action['kind']
+    if kind=='PURCHASE_RECEIPT':
+        from .reconciliation import receipt_preview
+        return receipt_preview(s,oid,action)
     if kind in ('TRANSFER','RECEIPT'):
         stock=owned(s,Stock,action['stock_id'],oid)
         if kind=='RECEIPT':
@@ -55,7 +63,11 @@ def preview(s,oid,action):
         return {'cost_paise':cost,'capacity':offer.capacity,'price_paise':offer.price_paise,'committed_paise':org.committed_paise,'budget_paise':org.budget_paise}
     shipment=owned(s,Shipment,action['shipment_id'],oid)
     if action['status'] not in NEXT.get(shipment.status,set()): error(409,'Invalid shipment transition')
-    return {'previous_status':shipment.status,'next_status':action['status']}
+    result={'previous_status':shipment.status,'next_status':action['status']}
+    if action['status'] in ('IN_TRANSIT','DELIVERED'):
+        from .reconciliation import shipment_preview
+        result['stock_ledger']=shipment_preview(s,oid,shipment)
+    return result
 @app.post(P+'/transport-providers',status_code=201)
 def provider(data:TransportInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager','logistics'}); oid=ctx[1].org_id; lock_org(s,oid)
@@ -75,6 +87,7 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
     oid=ctx[1].org_id; org=lock_org(s,oid); op=owned(s,BusinessOperation,operation_id,oid)
     if not org.demo: error(403,'Demonstration organizations only')
     action=op.payload['action']; kind=op.kind
+    if kind not in ROLES_BY_KIND:error(422,'Use the correct operation workflow')
     if decision!='execute':
         guard(ctx,APPROVE)
         if op.creator_id==ctx[0].id: error(403,'Separate approver required')
@@ -100,11 +113,18 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
                         dest=Stock(org_id=oid,product_id=stock.product_id,warehouse_id=action['destination_warehouse_id'],quantity=0,reserved=0); s.add(dest); s.flush()
                     dest.quantity+=q; s.add(StockMovement(org_id=oid,operation_id=op.id,stock_id=dest.id,delta=q)); result['destination_stock_id']=dest.id
                 result['stock_id']=stock.id; result['quantity_after']=stock.quantity
+            elif kind=='PURCHASE_RECEIPT':
+                from .reconciliation import receive
+                result.update(receive(s,oid,action,op.id))
             elif kind=='PROCUREMENT_DRAFT':
                 offer=owned(s,Offer,action['offer_id'],oid); offer.capacity-=q; org.committed_paise+=current['cost_paise']
                 result.update({'internal_purchase_reference':op.id,'cost_paise':current['cost_paise'],'quantity':q,'supplier_offer_id':offer.id})
             else:
-                shipment=owned(s,Shipment,action['shipment_id'],oid); shipment.status=action['status']
+                shipment=owned(s,Shipment,action['shipment_id'],oid)
+                if action['status']=='DELIVERED':
+                    from .reconciliation import consume_delivery
+                    result.update(consume_delivery(s,oid,shipment,op.id,current['stock_ledger']))
+                shipment.status=action['status']
                 s.add(ShipmentEvent(org_id=oid,shipment_id=shipment.id,operation_id=op.id,status=shipment.status)); result.update({'shipment_id':shipment.id,'status':shipment.status})
             op.result=result; op.status='EXECUTED'; s.flush()
     audit(s,ctx,'operation.'+decision,{'id':op.id,'status':op.status}); status_changed(s,oid,op.creator_id,ctx[0].id,op.id,'operation',op.status); return output(op)
@@ -118,4 +138,4 @@ def detect(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functio
         if not old:
             d=Disruption(org_id=oid,order_id=order.id,kind='INVENTORY_SHORTAGE');s.add(d);s.flush();created.append(d.id)
     audit(s,ctx,'disruption.detected',{'ids':created});return {'created':created}
-MODELS.update({'operations':BusinessOperation,'stock_movements':StockMovement,'transport-providers':TransportProvider,'shipment_events':ShipmentEvent,'simulation_records':SimulationRecord})
+MODELS.update({'operations':BusinessOperation,'stock_movements':StockMovement,'transport-providers':TransportProvider,'shipment_events':ShipmentEvent,'simulation_records':SimulationRecord,'purchase_receipts':PurchaseReceipt})

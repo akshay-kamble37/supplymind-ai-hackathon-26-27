@@ -329,3 +329,12 @@ class McpCredential(ID,OrgID,Base):
     expires:Mapped[int]
     revoked_at:Mapped[int|None]=mapped_column(nullable=True)
     created_at:Mapped[int]=mapped_column(default=now)
+
+class PurchaseReceipt(ID,OrgID,Base):
+    __tablename__='purchase_receipts'
+    purchase_id:Mapped[str]=mapped_column(ForeignKey('purchases.id'))
+    stock_id:Mapped[str]=mapped_column(ForeignKey('inventory.id'))
+    operation_id:Mapped[str]=mapped_column(ForeignKey('business_operations.id'),unique=True)
+    quantity:Mapped[int]
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(CheckConstraint('quantity > 0'),)
