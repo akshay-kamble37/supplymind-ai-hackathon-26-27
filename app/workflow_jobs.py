@@ -44,7 +44,7 @@ def job_progress(job,s):
     run=s.get(AgentRun,job.run_id) if job.run_id else None
     checkpoint=run.result if run and run.org_id==job.org_id else {}
     total=len(TEMPLATES[job.workflow])
-    return {**output(job),'steps_completed':checkpoint.get('next_index',0),'steps_total':total,'attempts':checkpoint.get('attempts',0),'manual_retries':checkpoint.get('manual_retries',0),'next_attempt_at':checkpoint.get('next_attempt_at'),'last_error_type':checkpoint.get('last_error'),'events':[{'tool':e['tool'],'agent':e['agent'],'duration_ms':e['duration_ms'],'trace_id':e['trace_id']} for e in checkpoint.get('events',[])],'external_commitments':False}
+    return {**output(job),'steps_completed':checkpoint.get('next_index',0),'steps_total':total,'attempts':checkpoint.get('attempts',0),'manual_retries':checkpoint.get('manual_retries',0),'next_attempt_at':checkpoint.get('next_attempt_at'),'last_error_type':checkpoint.get('last_error'),'failed_tool':checkpoint.get('failed_tool'),'last_failure_at':checkpoint.get('last_failure_at'),'events':[{'tool':e['tool'],'agent':e['agent'],'duration_ms':e['duration_ms'],'trace_id':e['trace_id']} for e in checkpoint.get('events',[])],'external_commitments':False}
 
 def stale(job,run):
     job.status='STALE';job.completed_at=now()
@@ -75,13 +75,13 @@ def advance(job,ctx,s):
         index=len(events)
         if [e['tool'] for e in events]!=selected[:index]:raise RuntimeError('Checkpoint tool sequence mismatch')
         checkpoint.update({'events':events,'next_index':index,'attempts':0,'analysis_fingerprint':full,'native_checkpoint':native,'mode':'native_checkpointed_langgraph'})
-        checkpoint.pop('last_error',None);checkpoint.pop('next_attempt_at',None)
+        checkpoint.pop('last_error',None);checkpoint.pop('failed_tool',None);checkpoint.pop('last_failure_at',None);checkpoint.pop('next_attempt_at',None)
         if index==len(selected):
             run.status='COMPLETED';job.status='COMPLETED';job.completed_at=now()
         audit(s,ctx,'workflow.step_completed',{'job_id':job.id,'index':index,'tool':selected[index-1]})
     except Exception as exc:
         attempts=checkpoint.get('attempts',0)+1
-        checkpoint.update({'attempts':attempts,'last_error':type(exc).__name__})
+        checkpoint.update({'attempts':attempts,'last_error':type(exc).__name__,'failed_tool':selected[checkpoint['next_index']],'last_failure_at':now()})
         if attempts>=3:
             run.status='FAILED';job.status='FAILED';job.completed_at=now();checkpoint.pop('next_attempt_at',None)
         else:checkpoint['next_attempt_at']=now()+min(120,15*2**(attempts-1))
@@ -108,7 +108,7 @@ def retry(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scop
     retries=checkpoint.get('manual_retries',0)
     if retries>=2:error(409,'Manual retry limit reached')
     checkpoint.update({'manual_retries':retries+1,'attempts':0})
-    checkpoint.pop('next_attempt_at',None);checkpoint.pop('last_error',None)
+    checkpoint.pop('next_attempt_at',None);checkpoint.pop('last_error',None);checkpoint.pop('failed_tool',None);checkpoint.pop('last_failure_at',None)
     run.result=checkpoint;run.status='RUNNING';job.status='QUEUED';job.completed_at=None
     audit(s,ctx,'workflow.retry_requested',{'job_id':job.id,'manual_retries':retries+1})
     return job_progress(job,s)
@@ -149,7 +149,7 @@ def drain(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scop
         else:
             result=advance(job,original,s)
         s.commit()
-        if result['status']!='QUEUED' or result['next_attempt_at'] or time.monotonic()>=deadline:break
+        if result['status']!='QUEUED' or (result['next_attempt_at'] or 0)>now() or time.monotonic()>=deadline:break
     return result
 
 @app.post(P+'/workflow-events/process')
