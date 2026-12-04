@@ -244,3 +244,23 @@ def test_original_mandatory_tool_names_and_read_contracts():
     assert len(MANDATORY_TOOLS)==50 and len(set(MANDATORY_TOOLS))==50
     assert set(MANDATORY_TOOLS)<=set(REGISTRY)|set(ACTIONS)
     assert set(REGISTRY)==set(OUTPUT_MODELS)
+
+def test_cancel_outstanding_purchase_keeps_receipts(setup):
+    a,f,o,root,order=setup
+    stock=get(a,root+'/records/inventory')[0];offer=get(a,root+'/records/offers')[0]
+    def propose(key,action):return post(a,root+'/operations',{'request_key':key,'action':action},201)
+    def decide(client,op,action,expected=200):return post(client,root+'/operations/'+op['id']+'/'+action,expected=expected)
+    purchase=propose('cancel-purchase-001',{'kind':'PROCUREMENT_DRAFT','offer_id':offer['id'],'quantity':10})
+    decide(f,purchase,'approve');decide(a,purchase,'execute')
+    receipt=propose('cancel-receipt-001',{'kind':'STANDALONE_RECEIPT','purchase_operation_id':purchase['id'],'stock_id':stock['id'],'quantity':4})
+    decide(f,receipt,'approve');decide(a,receipt,'execute')
+    cancel=propose('cancel-remainder-001',{'kind':'PURCHASE_CANCELLATION','purchase_operation_id':purchase['id'],'reason':'Order reduction'})
+    decide(a,cancel,'approve',403);decide(a,cancel,'execute',409);decide(f,cancel,'approve')
+    result=decide(a,cancel,'execute')['result']
+    assert result['cancelled_units']==6 and result['released_budget_paise']==6*offer['price_paise']
+    assert decide(a,cancel,'execute')['result']==result
+    assert get(a,root+'/dashboard')['committed_paise']==4*offer['price_paise']
+    assert get(a,root+'/records/inventory')[0]['quantity']==124
+    balance=get(a,root+'/standalone-purchases')[0]
+    assert balance['status']=='PARTIALLY_RECEIVED_CLOSED' and balance['remaining_units']==0 and balance['cancelled_units']==6
+    post(a,root+'/operations',{'request_key':'receipt-after-cancel','action':{'kind':'STANDALONE_RECEIPT','purchase_operation_id':purchase['id'],'stock_id':stock['id'],'quantity':1}},409)

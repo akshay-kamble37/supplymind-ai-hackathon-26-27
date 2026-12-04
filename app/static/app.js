@@ -168,9 +168,13 @@ async function render(){
    content.append(node('h2','Stock transfer'),form([field('stock_id','Source stock','text',{options:stockOptions}),field('destination_warehouse_id','Destination','text',{options:opt(warehouses)}),field('quantity','Units','number',{min:1})],'Request transfer',submit('TRANSFER')));
    content.append(node('h2','Goods receipt'),form([field('stock_id','Stock','text',{options:stockOptions}),field('quantity','Units','number',{min:1})],'Request receipt',submit('RECEIPT')));
   }
+  if(['admin','manager','procurement'].includes(role)){
+   const pending=(await api(path('/standalone-purchases'))).filter(p=>p.remaining_units>0);
+   content.append(node('h2','Cancel outstanding purchase units'),form([field('purchase_operation_id','Purchase commitment','text',{options:pending.map(p=>({value:p.id,label:p.supplier+' · '+p.product+' · '+p.remaining_units+' outstanding'}))}),field('reason','Cancellation reason')],'Request cancellation approval',submit('PURCHASE_CANCELLATION')));
+  }
   if(['admin','manager','procurement'].includes(role))content.append(node('h2','Purchase request'),form([field('offer_id','Offer','text',{options:offers.map(o=>({value:o.id,label:o.id+' · '+rupee(o.price_paise)}))}),field('quantity','Units','number',{min:1})],'Request purchase',submit('PROCUREMENT_DRAFT')));
   if(['admin','manager','logistics'].includes(role))content.append(node('h2','Shipment update'),form([field('shipment_id','Shipment','text',{options:shipments.map(s=>({value:s.id,label:s.id+' · '+s.status}))}),field('status','Status','text',{options:['IN_TRANSIT','DELAYED','DELIVERED'].map(v=>({value:v,label:v}))})],'Request shipment update',submit('SHIPMENT_STATUS')));
-  const roles={STANDALONE_RECEIPT:['admin','manager','warehouse'],PURCHASE_RECEIPT:['admin','manager','warehouse'],TRANSFER:['admin','manager','warehouse'],RECEIPT:['admin','manager','warehouse'],PROCUREMENT_DRAFT:['admin','manager','procurement'],SHIPMENT_STATUS:['admin','manager','logistics']};
+  const roles={PURCHASE_CANCELLATION:['admin','manager','procurement'],STANDALONE_RECEIPT:['admin','manager','warehouse'],PURCHASE_RECEIPT:['admin','manager','warehouse'],TRANSFER:['admin','manager','warehouse'],RECEIPT:['admin','manager','warehouse'],PROCUREMENT_DRAFT:['admin','manager','procurement'],SHIPMENT_STATUS:['admin','manager','logistics']};
   for(const op of (await records('operations')).filter(o=>o.kind!=='SHIPMENT_SCHEDULE')){
    const c=node('section',undefined,'plan');c.append(node('h2',op.kind+' · '+op.status),node('pre',JSON.stringify(op.payload,null,2)));
    if(op.status==='AWAITING_APPROVAL'&&['admin','finance'].includes(role)&&op.creator_id!==me.id)for(const action of ['approve','reject'])c.append(button(action,async()=>{await api(path('/operations/'+op.id+'/'+action),{});await render()}));

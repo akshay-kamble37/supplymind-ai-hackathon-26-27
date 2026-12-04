@@ -164,3 +164,6 @@ Compared both registries with the exact 50 mandatory names from the original spe
 
 ## Phase A worker deployment option and diagnostics
 Added an explicitly opt-in PostgreSQL co-located worker with graceful lifespan shutdown, process-local last-tick/failure health state and administrator diagnostics. Event dispatch now detects shortages before queuing analysis and considers recorded open disruptions even when current stock meets demand. On sleeping free web instances the worker stops; it is not an always-on service. No external actions or runtime flags enabled. Added architecture and operations documentation; native MCP/worker deployment and full production review remain separate gates.
+
+## Phase A outstanding purchase compensation
+Added separately approved cancellation of outstanding standalone purchase units, with original-price internal budget release, durable cancellation evidence, received-stock preservation, remaining-balance reconciliation and replay protection. Supplier capacity is not automatically restored because a new quote must establish availability. Both frontends expose cancellation requests. No real refund or external supplier transaction. Added disposable regression; CI pending.

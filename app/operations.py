@@ -26,6 +26,10 @@ class StandaloneReceipt(Schema):
     purchase_operation_id:str
     stock_id:str
     quantity:int=Field(gt=0,le=10**7)
+class PurchaseCancellation(Schema):
+    kind:Literal['PURCHASE_CANCELLATION']
+    purchase_operation_id:str
+    reason:str=Field(min_length=3,max_length=500)
 class Procurement(Schema):
     kind:Literal['PROCUREMENT_DRAFT']
     offer_id:str
@@ -36,13 +40,13 @@ class Tracking(Schema):
     status:Literal['IN_TRANSIT','DELAYED','DELIVERED']
 class OperationInput(Schema):
     request_key:str=Field(min_length=8,max_length=80)
-    action:Annotated[Transfer|Receipt|RecoveryReceipt|StandaloneReceipt|Procurement|Tracking,Field(discriminator='kind')]
+    action:Annotated[Transfer|Receipt|RecoveryReceipt|StandaloneReceipt|PurchaseCancellation|Procurement|Tracking,Field(discriminator='kind')]
 class TransportInput(Schema):
     name:str=Field(min_length=1,max_length=120)
     capacity:int=Field(gt=0,le=10**7)
     cost_paise:int=Field(ge=0,le=10**14)
     lead_days:int=Field(ge=0,le=3650)
-ROLES_BY_KIND={'TRANSFER':{'admin','manager','warehouse'},'RECEIPT':{'admin','manager','warehouse'},'PURCHASE_RECEIPT':{'admin','manager','warehouse'},'STANDALONE_RECEIPT':{'admin','manager','warehouse'},'PROCUREMENT_DRAFT':PLAN,'SHIPMENT_STATUS':{'admin','manager','logistics'}}
+ROLES_BY_KIND={'TRANSFER':{'admin','manager','warehouse'},'RECEIPT':{'admin','manager','warehouse'},'PURCHASE_RECEIPT':{'admin','manager','warehouse'},'STANDALONE_RECEIPT':{'admin','manager','warehouse'},'PROCUREMENT_DRAFT':PLAN,'PURCHASE_CANCELLATION':PLAN,'SHIPMENT_STATUS':{'admin','manager','logistics'}}
 NEXT={'PLANNED':{'IN_TRANSIT','DELAYED'},'IN_TRANSIT':{'DELAYED','DELIVERED'},'DELAYED':{'IN_TRANSIT','DELIVERED'},'DELIVERED':set()}
 def standalone_balance(s,oid,op):
     if op.kind!='PROCUREMENT_DRAFT' or op.status!='EXECUTED' or not op.result:
@@ -50,10 +54,26 @@ def standalone_balance(s,oid,op):
     # Existing operation rows and stock movements are the durable receipt ledger.
     receipts=[r for r in s.scalars(select(BusinessOperation).where(BusinessOperation.org_id==oid,BusinessOperation.kind=='STANDALONE_RECEIPT',BusinessOperation.status=='EXECUTED')) if r.payload['action']['purchase_operation_id']==op.id]
     received=sum(r.payload['action']['quantity'] for r in receipts)
-    return {'ordered_units':op.result['quantity'],'received_units':received,'remaining_units':op.result['quantity']-received,'receipt_ids':[r.id for r in receipts]}
+    cancellations=[r for r in s.scalars(select(BusinessOperation).where(BusinessOperation.org_id==oid,BusinessOperation.kind=='PURCHASE_CANCELLATION',BusinessOperation.status=='EXECUTED')) if r.payload['action']['purchase_operation_id']==op.id]
+    cancelled=sum(r.result['cancelled_units'] for r in cancellations)
+    remaining=op.result['quantity']-received-cancelled
+    if remaining<0:error(409,'Purchase ledger inconsistent')
+    return {'ordered_units':op.result['quantity'],'received_units':received,'cancelled_units':cancelled,'remaining_units':remaining,'receipt_ids':sorted(r.id for r in receipts),'cancellation_ids':sorted(r.id for r in cancellations)}
 
 def preview(s,oid,action):
     kind=action['kind']
+    if kind=='PURCHASE_CANCELLATION':
+        purchase=owned(s,BusinessOperation,action['purchase_operation_id'],oid)
+        balance=standalone_balance(s,oid,purchase);remaining=balance['remaining_units']
+        if remaining<=0:error(409,'No outstanding units to cancel')
+        offer=owned(s,Offer,purchase.result['supplier_offer_id'],oid)
+        org=s.get(Organization,oid)
+        original_price=purchase.payload['preview']['price_paise']
+        refund=remaining*original_price
+        if org.committed_paise<refund:error(409,'Committed budget does not reconcile')
+        # Release the original internal cost, but do not invent new supplier availability.
+        # Supplier capacity must be reconfirmed using the normal quote workflow.
+        return {**balance,'refund_paise':refund,'committed_paise':org.committed_paise,'offer_id':offer.id,'capacity_not_restored':True}
     if kind=='STANDALONE_RECEIPT':
         purchase=owned(s,BusinessOperation,action['purchase_operation_id'],oid)
         balance=standalone_balance(s,oid,purchase)
@@ -138,6 +158,9 @@ def decide(operation_id:str,decision:Literal['approve','reject','execute'],ctx=D
                         dest=Stock(org_id=oid,product_id=stock.product_id,warehouse_id=action['destination_warehouse_id'],quantity=0,reserved=0); s.add(dest); s.flush()
                     dest.quantity+=q; s.add(StockMovement(org_id=oid,operation_id=op.id,stock_id=dest.id,delta=q)); result['destination_stock_id']=dest.id
                 result['stock_id']=stock.id; result['quantity_after']=stock.quantity
+            elif kind=='PURCHASE_CANCELLATION':
+                org.committed_paise-=current['refund_paise']
+                result.update({'purchase_operation_id':action['purchase_operation_id'],'cancelled_units':current['remaining_units'],'released_budget_paise':current['refund_paise'],'received_units_retained':current['received_units'],'capacity_not_restored':True})
             elif kind=='STANDALONE_RECEIPT':
                 stock=owned(s,Stock,action['stock_id'],oid);stock.quantity+=q
                 s.add(StockMovement(org_id=oid,operation_id=op.id,stock_id=stock.id,delta=q))
@@ -177,5 +200,5 @@ def standalone_purchases(ctx=Depends(org_context,scope="function"),s=Depends(db,
         offer=owned(s,Offer,op.payload['action']['offer_id'],oid)
         supplier=owned(s,Supplier,offer.supplier_id,oid);product=owned(s,Product,offer.product_id,oid)
         balance=standalone_balance(s,oid,op) if op.status=='EXECUTED' else None
-        result.append({'id':op.id,'supplier':supplier.name,'product':product.name,'product_id':product.id,'status':('RECEIVED' if balance['remaining_units']==0 else 'PARTIALLY_RECEIVED' if balance['received_units'] else 'COMMITTED') if balance else op.status,'quantity':op.payload['action']['quantity'],'cost_paise':op.payload['preview']['cost_paise'],'received_units':balance['received_units'] if balance else 0,'remaining_units':balance['remaining_units'] if balance else None,'external_commitments':False})
+        result.append({'id':op.id,'supplier':supplier.name,'product':product.name,'product_id':product.id,'status':('CANCELLED' if balance['cancelled_units'] and not balance['received_units'] else 'PARTIALLY_RECEIVED_CLOSED' if balance['cancelled_units'] else 'RECEIVED' if balance['remaining_units']==0 else 'PARTIALLY_RECEIVED' if balance['received_units'] else 'COMMITTED') if balance else op.status,'quantity':op.payload['action']['quantity'],'cost_paise':op.payload['preview']['cost_paise'],'received_units':balance['received_units'] if balance else 0,'cancelled_units':balance['cancelled_units'] if balance else 0,'remaining_units':balance['remaining_units'] if balance else None,'external_commitments':False})
     return result
