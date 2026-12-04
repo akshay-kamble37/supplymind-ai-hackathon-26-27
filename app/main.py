@@ -21,7 +21,12 @@ ROLES={'admin','manager','procurement','warehouse','logistics','finance','audito
 WRITE={'admin','manager','procurement','warehouse','logistics'}; APPROVE={'admin','finance'}; PLAN={'admin','manager','procurement'}
 PROD=os.getenv('APP_ENV')=='production'
 HOSTED=os.getenv('RENDER','').lower()=='true' or os.getenv('APP_ENV')=='hosted_demo'
-if os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and (os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()!='true' or not all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))):raise RuntimeError('Email verification requires configured account email delivery')
+def account_email_configured():
+ provider=os.getenv('ACCOUNT_EMAIL_PROVIDER','smtp')
+ if os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()!='true':return False
+ if provider=='resend':return all(os.getenv(x) for x in ('RESEND_API_KEY','SMTP_FROM'))
+ return provider=='smtp' and all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))
+if os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true' and not account_email_configured():raise RuntimeError('Email verification requires configured account email delivery')
 if PROD: raise RuntimeError('Pilot release: production disabled until identity verification, rate limiting, PostgreSQL tests and security review are complete')
 @asynccontextmanager
 async def lifespan(app):
