@@ -11,14 +11,24 @@ def availability(s): return {'available':available(s),'requested':s['order']['qu
 def shortage(s): return {'shortage':max(0,s['order']['quantity']-available(s))}
 def suppliers(s): return {'offers':[{**{k:o[k] for k in ('id','supplier','active','capacity','lead_days','price_paise')},'minimum_order_units':o.get('minimum_order_units',1)} for o in s['offers']]}
 def quotes(s): return {'offers':sorted(suppliers(s)['offers'],key=lambda o:(o['price_paise'],o['id']))}
-def capacity(s): return {'eligible_capacity':sum(o['capacity'] for o in s['offers'] if o['active'] and o['lead_days']<=s['order']['deadline_days'])}
-def impact(s): return {'order_id':s['order']['id'],'ordered':s['order']['quantity'],'shortage':shortage(s)['shortage'],'deadline_days':s['order']['deadline_days']}
+def capacity(s):
+ eligible=[];excluded=[]
+ for o in s['offers']:
+  minimum=o.get('minimum_order_units',1)
+  reason=('inactive' if not o['active'] else 'deadline_exceeded' if o['lead_days']>s['order']['deadline_days'] else 'capacity_below_minimum' if o['capacity']<minimum else None)
+  row={'offer_id':o['id'],'supplier':o['supplier'],'capacity':o['capacity'],'minimum_order_units':minimum,'lead_days':o['lead_days']}
+  if reason:excluded.append({**row,'reason':reason})
+  else:eligible.append(row)
+ return {'eligible_capacity':sum(o['capacity'] for o in eligible),'eligible_offers':eligible,'excluded_offers':excluded,'scope':'Capacity upper bound; budget and exact minimum-lot feasibility require optimization'}
+def impact(s):
+ r=optimize(s);rule=s.get('business_rule');missing=shortage(s)['shortage']
+ return {'order_id':s['order']['id'],'ordered':s['order']['quantity'],'shortage':missing,'deadline_days':s['order']['deadline_days'],'solver_status':r['solver_status'],'recovery_procurement_cost_paise':r['procurement_cost_paise'] if r['solver_status']=='OPTIMAL' else None,'unmet_units_in_candidate':r['unmet'],'remaining_budget_paise':r['budget_available_paise'],'one_day_shortage_penalty_scenario_paise':missing*rule['penalty_paise_per_unit_day'] if rule else None,'penalty_rule_configured':rule is not None,'scope':'Recorded procurement candidate and hypothetical one-day shortage penalty; not actual loss or predicted delay'}
 def costs(s):
  r=optimize(s);return {'solver_status':r['solver_status'],'procurement_cost_paise':r['procurement_cost_paise'],'unmet':r['unmet'],'scope':'procurement only'}
 def budget(s):
  r=optimize(s);return {'budget_available_paise':r['budget_available_paise'],'procurement_cost_paise':r['procurement_cost_paise'],'within_budget':r['procurement_cost_paise']<=r['budget_available_paise'],'demand_fulfilled':r['unmet']==0}
 def constraints(s):
- r=optimize(s);return {'solver_status':r['solver_status'],'reason':r['reason'],'assumptions':r['assumptions']}
+ r=optimize(s);return {'solver_status':r['solver_status'],'reason':r['reason'],'assumptions':r['assumptions'],'checks':{'demand_fulfilled':r['unmet']==0,'within_budget':r['procurement_cost_paise']<=r['budget_available_paise'],'deadline_met':r['estimated_ready_days']<=s['order']['deadline_days'] if r['solver_status']=='OPTIMAL' else None},'scope':'Procurement constraints only; onward transport requires integrated optimization'}
 REGISTRY={
  'get_inventory':('Inventory','Read stock rows for the selected order',inventory),
  'check_stock_availability':('Inventory','Calculate unreserved stock for the order',availability),
