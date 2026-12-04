@@ -173,7 +173,13 @@ def system_status(request:Request,ctx=Depends(org_context,scope="function"),s=De
     worker=getattr(request.app.state,'worker_status',None)
     last_event=s.scalar(select(func.max(DomainEvent.processed_at)).where(DomainEvent.org_id==oid,DomainEvent.status=='PROCESSED'))
     last_step=s.scalar(select(func.max(Audit.at)).where(Audit.org_id==oid,Audit.action=='workflow.step_completed'))
-    return {'last_processed_event_at':last_event,'last_completed_tool_step_at':last_step,'database':engine.dialect.name,'worker':worker or {'state':'NOT_RUNNING_IN_THIS_PROCESS','last_tick':None},
+    pool=engine.pool
+    pool_metrics={key:getattr(pool,key)() for key in ('size','checkedin','checkedout','overflow') if callable(getattr(pool,key,None))}
+    from time import time
+    tick=(worker or {}).get('last_tick')
+    worker_age=max(0,int(time()-tick)) if isinstance(tick,(float,int)) else None
+    oldest_pending=s.scalar(select(func.min(DomainEvent.created_at)).where(DomainEvent.org_id==oid,DomainEvent.status=='PENDING'))
+    return {'database_pool':pool_metrics,'worker_heartbeat_age_seconds':worker_age,'worker_heartbeat_stale':worker_age>120 if worker_age is not None else None,'oldest_pending_event_at':oldest_pending,'email_provider':os.getenv('ACCOUNT_EMAIL_PROVIDER','smtp'),'identity_verification_required':os.getenv('REQUIRE_VERIFIED_EMAIL','false').lower()=='true','last_processed_event_at':last_event,'last_completed_tool_step_at':last_step,'database':engine.dialect.name,'worker':worker or {'state':'NOT_RUNNING_IN_THIS_PROCESS','last_tick':None},
         'jobs_by_status':counts(WorkflowJob,WorkflowJob.status),'events_by_status':counts(DomainEvent,DomainEvent.status),
         'smtp_configured':configured(),'local_model_configured':os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and bool(os.getenv('LOCAL_CHAT_MODEL')),
         'native_mcp_configured':os.getenv('ENABLE_HOSTED_MCP','false').lower()=='true',
