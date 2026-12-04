@@ -39,6 +39,21 @@ function table(rows){if(!rows.length)return node('p','No records yet.','empty-st
 const pagingConfig={"products":{"sort":["name","sku"],"filter":[]},"suppliers":{"sort":["name"],"filter":["ACTIVE","INACTIVE"]},"customers":{"sort":["name","code"],"filter":["ACTIVE","INACTIVE"]},"inventory":{"sort":["quantity"],"filter":[]},"offers":{"sort":["price_paise","lead_days"],"filter":[]},"orders":{"sort":["quantity","status"],"filter":["OPEN","RECOVERY_PLANNED","DELIVERED"]}};
 let recordQuery={q:'',sort:'id',descending:false,status:'',offset:0};
 function resetRecordQuery(){recordQuery={q:'',sort:'id',descending:false,status:'',offset:0}}
+function routeEditor(){
+ const panel=node('section',undefined,'setup-card');panel.append(node('h2','Create route matrix'),node('p','Enter measured travel minutes for every direction. The first stop is the depot. No live map or travel-time estimates are assumed.','note'));
+ const count=node('select');count.setAttribute('aria-label','Number of stops');for(let n=2;n<=12;n++){const o=node('option',String(n));o.value=String(n);count.append(o)}const label=node('label','Number of stops');label.append(count);panel.append(label);
+ const holder=node('div');panel.append(holder);
+ function draw(){
+  const n=Number(count.value),f=node('form',undefined,'matrix-editor'),settings=node('div',undefined,'form-grid');
+  function input(name,title,type='text',min,max){const l=node('label',title),v=node('input');v.name=name;v.type=type;v.required=true;v.setAttribute('aria-label',title);if(type==='number'){v.min=String(min??0);v.max=String(max??10000000);v.step='1'}else v.maxLength=120;l.append(v);return l}
+  settings.append(input('name','Matrix name'),input('vehicle_capacity','Vehicle capacity','number',1),input('deadline_minutes','Deadline minutes','number',1));f.append(settings);
+  const stops=node('div',undefined,'form-grid');for(let i=0;i<n;i++){stops.append(input('stop_'+i,i===0?'Depot name':'Stop '+(i+1)+' name'));if(i>0)stops.append(input('demand_'+i,'Stop '+(i+1)+' demand','number',0))}f.append(stops);
+  const wrap=node('div',undefined,'table-wrap'),t=node('table'),head=node('thead'),hr=node('tr');hr.append(node('th','From / To'));for(let j=0;j<n;j++)hr.append(node('th',j===0?'Depot':'Stop '+(j+1)));head.append(hr);t.append(head);const body=node('tbody');
+  for(let i=0;i<n;i++){const tr=node('tr');tr.append(node('th',i===0?'Depot':'Stop '+(i+1)));for(let j=0;j<n;j++){const td=node('td');if(i===j)td.textContent='0';else{const v=node('input');v.type='number';v.min='1';v.max='1000000';v.step='1';v.required=true;v.name='m_'+i+'_'+j;v.setAttribute('aria-label','Travel minutes '+(i+1)+' to '+(j+1));td.append(v)}tr.append(td)}body.append(tr)}t.append(body);wrap.append(t);f.append(wrap);
+  const b=node('button','Save route matrix');f.append(b);f.addEventListener('submit',e=>{e.preventDefault();run(b,async()=>{const d=Object.fromEntries(new FormData(f));await api(path('/route-matrices'),{name:d.name,stops:Array.from({length:n},(_,i)=>String(d['stop_'+i]).trim()),demands:Array.from({length:n},(_,i)=>i===0?0:Number(d['demand_'+i])),minutes:Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?0:Number(d['m_'+i+'_'+j]))),vehicle_capacity:Number(d.vehicle_capacity),deadline_minutes:Number(d.deadline_minutes)});await render();status.textContent='Route matrix saved.'})});holder.replaceChildren(f)
+ }
+ count.addEventListener('change',draw);draw();return panel
+}
 async function records(kind){return api(path('/records/'+kind))}
 async function pageRecords(kind){const params=new URLSearchParams({...recordQuery,limit:'25',offset:String(recordQuery.offset),descending:String(recordQuery.descending)});return api(path('/records-page/'+kind+'?'+params))}
 function pagination(kind,data){
@@ -71,6 +86,11 @@ async function render(){
   const panel=node('section',undefined,'setup-card');panel.append(node('h2','Orders to review'),node('p','Open orders sorted by delivery deadline.','note'),table(d.orders_to_review??[]),jump('View customer orders','orders'));content.append(panel);return
  }
 
+ if(page==='route_matrices'){
+  if(['admin','manager','logistics'].includes(org.role))content.append(routeEditor());
+  const matrices=await records('route_matrices');for(const m of matrices){const c=node('section',undefined,'setup-card');c.append(node('h2',m.name),node('p',m.matrix.stops.length+' stops · '+m.matrix.vehicle_capacity+' unit capacity','note'),button('Optimize route',async()=>{const result=await api(path('/route-matrices/'+m.id+'/optimize'));const old=c.querySelector('.route-result');if(old)old.remove();const p=node('section',undefined,'route-result');p.append(node('h3',pretty(result.status.toLowerCase())),node('p',result.route?.join(' → ')??result.reason??'No feasible route'),node('p',result.minutes===undefined?'':result.minutes+' travel minutes'));c.append(p)}));content.append(c)}
+  if(!matrices.length)content.append(node('p','No recorded route matrices.','empty-state'));return;
+ }
  if(page==='replenishment'){
   content.append(node('p','Review configured reorder thresholds and current unreserved inventory. No purchase is placed automatically.','page-description'));
   if(['admin','manager'].includes(org.role))content.append(button('Refresh alerts and expired approvals',async()=>{const r=await api(path('/monitoring/refresh'),{});await render();status.textContent=r.reorder_alerts+' products below threshold; '+(r.expired_plans+r.expired_operations)+' expired approvals closed.'}));

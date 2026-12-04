@@ -173,3 +173,6 @@ Added database-derived reorder thresholds and available-unit gaps, deduplicated 
 
 ## Phase A server-backed record navigation
 Added server-side search by named linked product, warehouse and supplier records, active/status filters, bounded page size and safe sort options. Both frontends use server pagination on core product, supplier, inventory, quotation and order screens; Next.js and static customer records also use it. Reduced unnecessary Next.js master-record requests for common pages. Remaining lookup dropdowns and other record pages still require dedicated bounded selectors. Added regression for sorting, pagination, linked search and tenant authorization.
+
+## Phase A route planning interface
+Replaced raw travel-matrix JSON in Next.js and added the missing structured static workspace route editor. Supports two to twelve named stops, per-stop demand, vehicle capacity, deadline, directional measured travel times, fixed zero diagonal, backend validation and visible optimized-route result. No live geographic routing claims. CI pending.
