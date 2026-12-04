@@ -487,3 +487,43 @@ def test_existing_account_fresh_browser_session(setup):
         assert get(fresh,root+'/records/orders')[0]['id']==order
         post(fresh,'/auth/logout')
         assert fresh.get('/api/v1/auth/me').status_code==401
+
+def test_existing_local_database_reused_after_restart(tmp_path):
+    import subprocess,sys
+    from app.local_database import sqlite_url
+    database=tmp_path/'supplymind.db'
+    env={**os.environ,'DATABASE_URL':sqlite_url(database),'APP_ENV':'development','RENDER':'false','PYTHONUTF8':'1'}
+    create="""
+from app.main import app
+from app.db import engine
+from fastapi.testclient import TestClient
+with TestClient(app) as c:
+    h={'X-SupplyMind-Request':'1'}
+    a=c.post('/api/v1/auth/register',json={'name':'Existing account','email':'existing@example.test','password':'local-fixture-password-123'},headers=h)
+    assert a.status_code==201,a.text
+    o=c.post('/api/v1/organizations',json={'name':'Existing organization','budget_paise':10000,'demo':True},headers=h)
+    assert o.status_code==201,o.text
+engine.dispose()
+"""
+    first=subprocess.run([sys.executable,'-c',create],env=env,capture_output=True,text=True,timeout=60)
+    assert first.returncode==0,first.stderr
+    # The previous README created all tables without a version stamp.
+    prepared=subprocess.run([sys.executable,'-m','app.local_database','--file',str(database)],env=env,capture_output=True,text=True,timeout=60)
+    assert prepared.returncode==0,prepared.stderr
+    assert prepared.stdout.strip()==sqlite_url(database)
+    login="""
+from app.main import app
+from app.db import engine
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect
+assert 'alembic_version' not in inspect(engine).get_table_names()
+with TestClient(app) as c:
+    r=c.post('/api/v1/auth/login',json={'email':'existing@example.test','password':'local-fixture-password-123'},headers={'X-SupplyMind-Request':'1'})
+    assert r.status_code==200,r.text
+    me=c.get('/api/v1/auth/me').json()
+    assert me['name']=='Existing account'
+    assert [o['name'] for o in me['organizations']]==['Existing organization']
+engine.dispose()
+"""
+    second=subprocess.run([sys.executable,'-c',login],env=env,capture_output=True,text=True,timeout=60)
+    assert second.returncode==0,second.stderr
