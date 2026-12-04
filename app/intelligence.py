@@ -55,14 +55,16 @@ def run_graph(selected,snap):
 @app.post(P+'/copilot')
 def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if data.locale not in LOCALES: error(422,'Unsupported locale')
- oid=ctx[1].org_id;owned(s,Order,data.order_id,oid);snap=tool_snapshot(s,oid,data.order_id)
+ oid=ctx[1].org_id;lock_org(s,oid);owned(s,Order,data.order_id,oid);snap=tool_snapshot(s,oid,data.order_id)
  # Structured workflow selection uses no external provider, and never grants permissions.
  selected=TEMPLATES[data.workflow]
  run=AgentRun(org_id=oid,order_id=data.order_id,user_id=ctx[0].id,request=data.message,locale=data.locale,status='FAILED',result={})
  try:
   events=run_graph(selected,snap)
+  from .knowledge import search,SearchInput
+  evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
   run.status='COMPLETED'
-  run.result={'events':events,'mode':'deterministic_langgraph','workflow':data.workflow,'selected_tools':selected,'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':False,'request_interpretation':'explicit workflow selection; free text recorded as context, not interpreted by an LLM'}
+  run.result={'events':events,'mode':'deterministic_langgraph','workflow':data.workflow,'selected_tools':selected,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':False,'request_interpretation':'explicit workflow selection; free text recorded as context, not interpreted by an LLM'}
  except Exception as exc:
   # Never return internal exception text or sensitive data.
   run.result={'error':'Workflow could not complete. No operational action executed.','error_type':type(exc).__name__,'external_commitments':False}
