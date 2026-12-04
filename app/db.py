@@ -241,3 +241,14 @@ class BusinessRule(ID,OrgID,Base):
     safety_stock:Mapped[int]
     penalty_paise_per_unit_day:Mapped[int]=mapped_column(BigInteger)
     __table_args__=(UniqueConstraint('org_id','product_id'),CheckConstraint('daily_demand >= 0 AND replenishment_days >= 0 AND safety_stock >= 0 AND penalty_paise_per_unit_day >= 0'))
+
+class ShipmentSchedule(ID,OrgID,Base):
+    __tablename__='shipment_schedules'
+    shipment_id:Mapped[str]=mapped_column(ForeignKey('shipments.id'))
+    provider_id:Mapped[str]=mapped_column(ForeignKey('transport_providers.id'))
+    operation_id:Mapped[str]=mapped_column(ForeignKey('business_operations.id'),unique=True)
+    ready_days:Mapped[int]
+    arrival_days:Mapped[int]
+    cost_paise:Mapped[int]=mapped_column(BigInteger)
+    created_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(CheckConstraint('ready_days >= 0 AND arrival_days >= ready_days AND cost_paise >= 0'),)

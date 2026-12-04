@@ -161,3 +161,10 @@ REGISTRY.update({
  'optimize_supply_chain_plan':('Optimization','Evaluate a procurement and onward transport candidate',integrated),
  'simulate_recovery_plan':('Simulation','Simulate the current recovery candidate without modifying operations',recovery_sim),
 })
+
+def route_options(s):
+    # Without a road matrix, solve the configured single-leg carrier selection;
+    # do not invent roads, distances, or live traffic.
+    result=integrated(s)
+    return {'status':result['status'],'candidate':result,'scope':'single-leg carrier choice using recorded capacity, cost and lead time; not geographic multi-stop routing'}
+REGISTRY['optimize_delivery_route']=('Logistics','Evaluate configured single-leg transport options under capacity, budget and deadline',route_options)

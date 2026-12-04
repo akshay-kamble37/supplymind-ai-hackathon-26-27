@@ -90,3 +90,6 @@ Added manual reservation/release ledger, internal quotation request records, can
 
 ## Calculation and evidence tools
 Added configured reorder level, penalty scenario, comparable simulation savings, supplier purchase history/risk evidence, integrated single-shipment procurement/transport candidate and isolated recovery simulation. Historical delivery metrics remain unavailable rather than fabricated. Integrated candidate is not automatically executed. 34 read-only plus 15 governed action entries (49 callable entries including extra and partial tools). Full original scope not claimed; route optimization, shipment creation/rescheduling and broader historical supplier metrics need further work. Comprehensive tests deferred.
+
+## Logistics and tool-name coverage
+Added persisted approved internal schedule requests, carrier capacity/deadline validation, schedule history, idempotent retrieval of shipments created by verified recovery execution, and configured single-leg carrier choice. These are demo-only, not live carrier integration or geographic multi-stop route optimization. 35 read-only and 18 action entries (53 total). Original 50 names are represented, but several have narrower semantics, and source implementation is not final verified release. Migration 0009 additive.

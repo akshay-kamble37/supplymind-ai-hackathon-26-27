@@ -9,6 +9,7 @@ from .intelligence import request_approval,simulation,SimulationInput
 from .operations import decide,propose,OperationInput,Procurement,ROLES_BY_KIND
 from .notifications import send,NotificationInput
 from .lifecycle import reserve,release,quote,cancel,ReserveInput,ReservationRef,QuoteInput,WAREHOUSE_ROLES
+from .logistics import create_shipment,request_schedule,decide_schedule,ShipmentPlanRef,ScheduleInput,ScheduleRef,ROLES as LOGISTICS_ROLES
 
 class RunRef(Schema):
     run_id:str=Field(min_length=1,max_length=36)
@@ -55,6 +56,9 @@ ACTIONS={
  'release_inventory':(ReservationRef,WAREHOUSE_ROLES,'Release an active manual reservation',lambda d,c,s:release(d.reservation_id,c,s)),
  'cancel_purchase_order':(OperationRef,PLAN,'Cancel an eligible unexecuted internal procurement draft',lambda d,c,s:cancel(d.operation_id,c,s)),
  'request_supplier_quotation':(QuoteInput,PLAN,'Persist an internal quotation request; no external dispatch',lambda d,c,s:quote(d,c,s)),
+ 'create_shipment':(ShipmentPlanRef,LOGISTICS_ROLES,'Retrieve shipment created atomically by verified recovery execution',create_shipment),
+ 'request_shipment_schedule':(ScheduleInput,LOGISTICS_ROLES,'Request approval of an internal shipment schedule',lambda d,c,s:request_schedule(d,c,s)),
+ 'reschedule_shipment':(ScheduleRef,LOGISTICS_ROLES,'Apply an approved internal shipment schedule',lambda d,c,s:decide_schedule(d.operation_id,'execute',c,s)),
  'send_notification':(NotificationInput,{'admin','manager'},'Deliver an in-app notification to an authorized organization member',lambda d,c,s:send(d,c,s))
 }
 class Invocation(Schema):
