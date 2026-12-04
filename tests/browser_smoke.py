@@ -70,7 +70,7 @@ def browser_flow(browser,url,tag):
     stock.get_by_label('Warehouse',exact=True).select_option(label='North logistics center')
     stock.get_by_label('Total quantity' if tag=='render' else 'Quantity',exact=True).fill('120')
     stock.get_by_role('button',name='Record stock' if tag=='render' else 'Save stock',exact=True).click()
-    expect(page.get_by_role('cell',name='120',exact=True)).to_be_visible(timeout=20000)
+    expect(page.get_by_role('row').filter(has=page.get_by_role('cell',name='Test component',exact=True)).get_by_role('cell',name='120',exact=True).first).to_be_visible(timeout=20000)
     wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
     # Visit every exposed contextual page, checking navigation and API errors.

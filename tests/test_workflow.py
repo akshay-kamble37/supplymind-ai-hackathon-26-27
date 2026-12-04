@@ -27,7 +27,7 @@ def get(c,url):
 def setup():
  import uuid
  suffix=uuid.uuid4().hex
- with TestClient(app) as admin,TestClient(app) as finance,TestClient(app) as outsider:
+ with TestClient(app,client=('198.18.'+str(int(suffix[:2],16))+'.'+str(int(suffix[2:4],16)),51000)) as admin,TestClient(app,client=('198.19.'+str(int(suffix[:2],16))+'.'+str(int(suffix[2:4],16)),51001)) as finance,TestClient(app,client=('198.20.'+str(int(suffix[:2],16))+'.'+str(int(suffix[2:4],16)),51002)) as outsider:
   for c,tag in [(admin,'admin'),(finance,'finance'),(outsider,'outside')]: post(c,'/auth/register',{'name':tag,'email':tag+suffix+'@example.test','password':PW},201)
   org=post(admin,'/organizations',{'name':'Test','budget_paise':300000000,'demo':True},201); root='/organizations/'+org['id']
   inv=post(admin,root+'/invitations',{'email':'finance'+suffix+'@example.test','role':'finance'},201)
@@ -144,3 +144,33 @@ def test_customer_management_and_tenant_reference(setup):
         with pytest.raises(IntegrityError):
             s.flush()
         s.rollback()
+
+def test_standalone_receipts_are_approved_and_bounded(setup):
+    a,f,o,root,order=setup
+    stock=get(a,root+'/records/inventory')[0];offer=get(a,root+'/records/offers')[0]
+    def propose(key,action):return post(a,root+'/operations',{'request_key':key,'action':action},201)
+    def decide(client,op,action,expected=200):return post(client,root+'/operations/'+op['id']+'/'+action,expected=expected)
+    purchase=propose('standalone-purchase-1',{'kind':'PROCUREMENT_DRAFT','offer_id':offer['id'],'quantity':10})
+    decide(a,purchase,'execute',409);decide(a,purchase,'approve',403);decide(f,purchase,'approve')
+    assert decide(a,purchase,'execute')['status']=='EXECUTED'
+    receipt=propose('standalone-receipt-1',{'kind':'STANDALONE_RECEIPT','purchase_operation_id':purchase['id'],'stock_id':stock['id'],'quantity':6})
+    decide(a,receipt,'execute',409);decide(f,receipt,'approve')
+    assert decide(a,receipt,'execute')['result']['remaining_units']==4
+    assert decide(a,receipt,'execute')['status']=='EXECUTED'
+    assert get(a,root+'/records/inventory')[0]['quantity']==126
+    balance=get(a,root+'/standalone-purchases')[0]
+    assert balance['status']=='PARTIALLY_RECEIVED' and balance['remaining_units']==4
+    post(a,root+'/operations',{'request_key':'standalone-overreceipt','action':{'kind':'STANDALONE_RECEIPT','purchase_operation_id':purchase['id'],'stock_id':stock['id'],'quantity':5}},409)
+    final=propose('standalone-receipt-2',{'kind':'STANDALONE_RECEIPT','purchase_operation_id':purchase['id'],'stock_id':stock['id'],'quantity':4})
+    decide(f,final,'approve');decide(a,final,'execute')
+    assert get(a,root+'/standalone-purchases')[0]['status']=='RECEIVED'
+    assert get(a,root+'/records/inventory')[0]['quantity']==130
+
+def test_revoked_approver_invalidates_plan(setup):
+    a,f,o,root,order=setup
+    p=post(a,root+'/plans',{'order_id':order});path=root+'/plans/'+p['id']
+    assert post(f,path+'/approve')['status']=='APPROVED'
+    member=get(f,'/auth/me')['id']
+    post(a,root+'/members/'+member+'/role',{'role':'auditor'})
+    assert post(a,path+'/execute')['plan']['status']=='STALE'
+    assert get(a,root+'/records/purchases')==[]

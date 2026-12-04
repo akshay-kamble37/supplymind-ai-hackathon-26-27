@@ -50,12 +50,17 @@ def decide_schedule(operation_id:str,decision:str,ctx=Depends(org_context,scope=
         if op.creator_id==ctx[0].id: error(403,'Separate approver required')
         if op.status!='AWAITING_APPROVAL': error(409,'Not awaiting approval')
         if decision=='reject': op.status='REJECTED'
+        elif now()>=op.created_at+86400:op.status='EXPIRED'
         elif schedule_preview(s,oid,op.payload['action'])!=op.payload['preview']: op.status='STALE'
         else: op.status='APPROVED';op.approver_id=ctx[0].id
     elif decision=='execute':
         guard(ctx,ROLES)
         if op.status=='EXECUTED': return output(op)
         if op.status!='APPROVED' or not op.approver_id: error(409,'Approved schedule required')
+        from .main import approval_current
+        if now()>=op.created_at+86400 or not approval_current(s,oid,op.approver_id,op.creator_id):
+            op.status='EXPIRED' if now()>=op.created_at+86400 else 'STALE'
+            audit(s,ctx,'shipment.schedule_invalidated',{'id':op.id,'status':op.status});status_changed(s,oid,op.creator_id,ctx[0].id,op.id,'shipment schedule',op.status);return output(op)
         current=schedule_preview(s,oid,op.payload['action'])
         if current!=op.payload['preview']: op.status='STALE'
         else:
