@@ -1,5 +1,6 @@
 """Read-only model-selected tools, LangGraph and isolated digital scenarios."""
 import os,json,urllib.request,re,copy,time
+from .local_model import enabled as model_enabled, embedding_model
 from typing import TypedDict, Literal
 from fastapi import Depends
 from sqlalchemy import select
@@ -98,7 +99,7 @@ def analyze(data,ctx,s,history):
  from .knowledge import search,SearchInput
  evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
  retrieval_mode='lexical'
- if os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and os.getenv('LOCAL_EMBEDDING_MODEL') and engine.dialect.name=='postgresql':
+ if model_enabled() and embedding_model() and engine.dialect.name=='postgresql':
   from fastapi import HTTPException
   try:
    evidence=search(SearchInput(query=data.message,hybrid=True),ctx,s);retrieval_mode='hybrid'
@@ -109,7 +110,7 @@ def analyze(data,ctx,s,history):
  workflow=select_workflow(data.message) if data.workflow=='auto' else data.workflow
  selected=TEMPLATES[workflow]
  selection_mode='keyword_router' if data.workflow=='auto' else 'explicit_template'
- if data.workflow=='auto' and os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true':
+ if data.workflow=='auto' and model_enabled():
   from .local_model import choose_tools
   try:
    selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()],{'prior_turns':history,'retrieved_business_evidence':[{'title':d.get('title',''),'content':d.get('content','')[:1200]} for d in evidence['results'][:5]]});selection_mode='local_model'
