@@ -625,3 +625,21 @@ def test_persisted_minimum_order_policy_enforced(setup):
     post(f,root+'/plans/'+plan['id']+'/approve')
     post(a,url,{'minimum_order_units':100,'reason':'Updated contract'})
     assert post(a,root+'/plans/'+plan['id']+'/execute')['plan']['status']=='STALE'
+
+def test_runtime_diagnostics_and_grounded_recommendations(setup,monkeypatch):
+    from app import local_model
+    a,f,o,root,order=setup
+    assert post(a,root+'/runtime/verify')['model']=='DISABLED'
+    post(f,root+'/runtime/verify',expected=403)
+    monkeypatch.setenv('ENABLE_LOCAL_MODEL','true')
+    monkeypatch.setenv('LOCAL_EMBEDDING_MODEL','fixture-model')
+    monkeypatch.setattr(local_model,'choose_tools',lambda *args,**kwargs:['get_inventory'])
+    monkeypatch.setattr(local_model,'embedding',lambda *args:('local:fixture',[1.0]+[0.0]*767))
+    assert post(a,root+'/runtime/verify')=={'model':'VERIFIED','embedding':'VERIFIED','external_calls':False}
+    monkeypatch.setenv('ENABLE_LOCAL_MODEL','false')
+    r=post(a,root+'/copilot',{'order_id':order,'message':'Review shortages','workflow':'recovery','locale':'ta'})
+    summary=r['result']['localized_summary']
+    assert summary['language']=='ta' and not summary['fallback']
+    trace_ids={e['trace_id'] for e in r['result']['events']}
+    assert summary['recommendations'] and all(x['trace_id'] in trace_ids for x in summary['recommendations'])
+    assert summary['recommendation_language']=='en'

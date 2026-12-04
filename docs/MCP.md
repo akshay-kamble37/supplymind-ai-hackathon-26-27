@@ -7,3 +7,5 @@ An authorized member issues a scoped credential through Settings > Integration a
 The local stdio bridge remains available. Verify the native HTTP initialization, tools/list, tools/call, resources/list/read, expiry and revocation against a disposable environment before enabling the hosted setting. This is scoped private-token access, not a public OAuth-discovery service. Keep disabled until the hosting security review is complete.
 
 Reference: https://github.com/modelcontextprotocol/python-sdk/tree/v1.26.0
+
+Both workspaces expose Integration access under Settings. The hosted endpoint is enabled only as an authenticated, scoped read-only service; its native session manager has started successfully. Actual remote authenticated invocation still requires an authorized private client credential. Never copy that credential into chat. The deployment security review remains open.

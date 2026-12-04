@@ -28,7 +28,7 @@ def turn(id:str,data:CopilotInput,ctx=Depends(org_context,scope="function"),s=De
     oid=ctx[1].org_id;lock_org(s,oid);row=private(s,ctx,id)
     sequence=s.scalar(select(func.coalesce(func.max(ConversationTurn.sequence),0)).where(ConversationTurn.org_id==oid,ConversationTurn.conversation_id==id))+1
     if sequence>50:error(409,'Conversation limit reached; start a new conversation')
-    previous=s.scalars(select(ConversationTurn).where(ConversationTurn.org_id==oid,ConversationTurn.conversation_id==id).order_by(ConversationTurn.sequence.desc()).limit(5)).all()
+    previous=s.scalars(select(ConversationTurn).where(ConversationTurn.org_id==oid,ConversationTurn.conversation_id==id,ConversationTurn.created_at>=now()-90*86400).order_by(ConversationTurn.sequence.desc()).limit(5)).all()
     history=[]
     for link in reversed(previous):
         prior=owned(s,AgentRun,link.run_id,oid)
@@ -43,4 +43,4 @@ def clear(id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="f
     s.execute(delete(ConversationTurn).where(ConversationTurn.org_id==row.org_id,ConversationTurn.conversation_id==id))
     s.delete(row)
     # Retain required business audit records; clearing a thread does not erase them.
-    return {'conversation_cleared':True,'business_audit_retained':True}
+    return {'conversation_cleared':True,'business_audit_retained':True,'context_policy':'Only five recent same-order completed turns within 90 days are supplied to the optional local model.'}

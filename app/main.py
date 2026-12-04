@@ -291,6 +291,12 @@ def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scop
  if kind not in MODELS: error(404,'Unknown record type')
  if kind=='audit': guard(ctx,{'admin','auditor','manager'})
  if kind=='agent_runs': return [output(x) for x in s.scalars(select(AgentRun).where(AgentRun.org_id==ctx[1].org_id,AgentRun.user_id==ctx[0].id).order_by(AgentRun.id))]
+ if kind=='workflow_jobs':
+  guard(ctx,PLAN)
+  query=select(WorkflowJob).where(WorkflowJob.org_id==ctx[1].org_id)
+  if ctx[1].role!='admin':query=query.where(WorkflowJob.requested_by==ctx[0].id)
+  return [output(x) for x in s.scalars(query.order_by(WorkflowJob.created_at.desc(),WorkflowJob.id).limit(200))]
+ if kind=='domain_events':guard(ctx,{'admin','manager','auditor'})
  return [output(x) for x in rows(s,MODELS[kind],ctx[1].org_id)]
 @app.get(P+'/dashboard')
 def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):

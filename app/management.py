@@ -152,9 +152,30 @@ def system_status(request:Request,ctx=Depends(org_context,scope="function"),s=De
     def counts(model,column):
         return {str(k):v for k,v in s.execute(select(column,func.count()).where(model.org_id==oid).group_by(column))}
     worker=getattr(request.app.state,'worker_status',None)
-    return {'database':engine.dialect.name,'worker':worker or {'state':'NOT_RUNNING_IN_THIS_PROCESS','last_tick':None},
+    last_event=s.scalar(select(func.max(DomainEvent.processed_at)).where(DomainEvent.org_id==oid,DomainEvent.status=='PROCESSED'))
+    last_step=s.scalar(select(func.max(Audit.at)).where(Audit.org_id==oid,Audit.action=='workflow.step_completed'))
+    return {'last_processed_event_at':last_event,'last_completed_tool_step_at':last_step,'database':engine.dialect.name,'worker':worker or {'state':'NOT_RUNNING_IN_THIS_PROCESS','last_tick':None},
         'jobs_by_status':counts(WorkflowJob,WorkflowJob.status),'events_by_status':counts(DomainEvent,DomainEvent.status),
         'smtp_configured':configured(),'local_model_configured':os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and bool(os.getenv('LOCAL_CHAT_MODEL')),
         'native_mcp_configured':os.getenv('ENABLE_HOSTED_MCP','false').lower()=='true',
         'production_mode':False,'external_transactions_enabled':False,
         'scope':'Configuration flags do not establish provider connectivity; worker status is process-local.'}
+
+@app.post(P+'/runtime/verify')
+def verify_runtime(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    """Explicit administrator diagnostics; only a non-business local test prompt."""
+    import os
+    from .local_model import choose_tools,embedding
+    guard(ctx,{'admin'})
+    result={'model':'DISABLED','embedding':'DISABLED','external_calls':False}
+    if os.getenv('ENABLE_LOCAL_MODEL','false').lower()!='true':return result
+    try:
+        chosen=choose_tools('Select the listed read-only tool.',[{'name':'get_inventory','description':'Read inventory'}])
+        result['model']='VERIFIED' if chosen==['get_inventory'] else 'UNAVAILABLE'
+    except RuntimeError:result['model']='UNAVAILABLE'
+    if os.getenv('LOCAL_EMBEDDING_MODEL'):
+        try:
+            name,vector=embedding('SupplyMind local runtime diagnostic')
+            result['embedding']='VERIFIED' if len(vector)==768 else 'UNAVAILABLE'
+        except RuntimeError:result['embedding']='UNAVAILABLE'
+    return result
