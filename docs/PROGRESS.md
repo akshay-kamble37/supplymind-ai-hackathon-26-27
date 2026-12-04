@@ -220,3 +220,5 @@ Added tenant-scoped incident register, manager assignment, assigned-owner escala
 
 ## Governed multi-order integrated recovery
 Added a joint CP-SAT model for 2–20 open orders across products, shared inventory, supplier offer capacities, shared carrier capacities in the selected planning window, order-specific arrival limits and a combined budget. Independent feasibility checks and an unchanged source fingerprint bind a portfolio to its separate approval. Execution creates and verifies child recovery plans, purchases, reservations and carrier schedules in one database transaction; any failed child rolls back the entire batch. Replays return the recorded parent result. Both workspaces expose selection and portfolio approval. Current carrier limit is for selected orders, not a fleet calendar across all existing commitments; no external booking. CI pending.
+
+Portfolio verification fixture corrected to isolate carrier capacity (the first fixture also exceeded the budget). Added a forced second-child failure regression to prove complete rollback of purchases, plans and committed cost before retrying the approved parent.

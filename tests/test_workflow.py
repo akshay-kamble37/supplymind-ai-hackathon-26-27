@@ -571,20 +571,36 @@ def test_queue_beyond_first_hundred_orders(setup):
     queued=post(a,root+'/workflow-jobs/enqueue')['queued']
     assert len(queued)==1
 
-def test_portfolio_shared_transport_and_atomic_execution(setup):
+def test_portfolio_shared_transport_and_atomic_execution(setup,monkeypatch):
     a,f,o,root,order=setup
     existing=get(a,root+'/records/orders')[0]
     other=post(a,root+'/orders',{'customer_id':existing['customer_id'],'product_id':existing['product_id'],'quantity':10,'deadline_days':existing['deadline_days']})
     ids=[order,other['id']]
+    stock=get(a,root+'/records/inventory')[0]
+    post(a,root+'/inventory',{'product_id':stock['product_id'],'warehouse_id':stock['warehouse_id'],'quantity':130})
     post(a,root+'/transport-providers',{'name':'Shared limited carrier','capacity':200,'cost_paise':10000,'lead_days':1},201)
     assert post(a,root+'/portfolio/integrated',{'order_ids':ids})['status']=='INFEASIBLE'
     post(a,root+'/transport-providers',{'name':'Second carrier','capacity':10,'cost_paise':5000,'lead_days':1},201)
     result=post(a,root+'/portfolio/integrated',{'order_ids':ids})
+    assert result.get('plans'),result
     assert len(result['plans'])==2
     assert len({x['candidate']['carrier_id'] for x in result['plans']})==2
     req=post(a,root+'/portfolio/propose',{'order_ids':ids,'source_fingerprint':result['source_fingerprint'],'request_key':'portfolio-test-execute'},201)
     url=root+'/operations/'+req['id']
     post(a,url+'/execute',expected=409);post(a,url+'/approve',expected=403);post(f,url+'/approve')
+    from app import portfolio
+    from fastapi import HTTPException
+    original=portfolio.execute
+    calls=[]
+    def fail_second(*args):
+        calls.append(1)
+        if len(calls)==2:raise HTTPException(409,'Simulated transactional failure')
+        return original(*args)
+    monkeypatch.setattr(portfolio,'execute',fail_second)
+    post(a,url+'/execute',expected=409)
+    assert get(a,root+'/records/purchases')==[] and get(a,root+'/records/plans')==[]
+    assert get(a,root+'/dashboard')['committed_paise']==0
+    monkeypatch.setattr(portfolio,'execute',original)
     execution=post(a,url+'/execute')
     assert execution['status']=='EXECUTED' and execution['result']['verified']
     assert len(execution['result']['plans'])==2

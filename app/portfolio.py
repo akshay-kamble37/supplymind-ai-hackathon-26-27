@@ -29,6 +29,7 @@ def source(s,oid,order_ids):
 def solve(data,objective='cost'):
     model=cp_model.CpModel();budget=data['budget_paise'];providers=data['providers'];stock_caps={};offer_caps={};carrier_caps={};costs=[];arrivals=[];records=[]
     if budget<0 or not providers:return {'status':'CONFIGURATION_REQUIRED','reason':'Available budget and recorded carriers required'}
+    if len(data['orders'])>20 or sum(len(s['stock'])+len(s['offers'])+len(providers) for s in data['orders'])>2000:error(422,'Portfolio exceeds supported variable limit')
     for snap in data['orders']:
         order=snap['order'];oid=order['id'];demand=order['quantity'];deadline=order['deadline_days'];stocks=[];offers=[];carriers=[];terms=[];lead_terms=[]
         for x in snap['stock']:
