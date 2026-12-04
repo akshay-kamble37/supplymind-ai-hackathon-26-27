@@ -111,3 +111,6 @@ Added transactional audit-derived domain events, checkpointed one-tool-at-a-time
 
 ## Phase A optimization and analytical evidence
 Added recorded supplier performance observations, exact small-instance multi-stop route calculation from a configured matrix, joint multi-order CP-SAT allocation with shared stock/offer/budget constraints and independent feasibility checks, versioned twin snapshots, warehouse unavailability and modeled transport delay scenarios. Migration 0013 additive. These remain analytical candidates, not actual carrier dispatch or integrated multi-order execution. Source only; no comprehensive tests claimed.
+
+## Phase A PostgreSQL tenant integrity
+Migration 0014 adds 12 named unique tenant identifiers and 32 same-organization composite foreign keys for core business records, workflow jobs and knowledge. PostgreSQL constraints validate existing data; SQLite retains API isolation and existing constraints. This is not row-level security, and the hosted migration is not yet applied. Production guard remains.
