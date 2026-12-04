@@ -94,6 +94,17 @@ def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depend
 def analyze(data,ctx,s,history):
  if data.locale not in LOCALES: error(422,'Unsupported locale')
  oid=ctx[1].org_id;lock_org(s,oid);owned(s,Order,data.order_id,oid);snap=tool_snapshot(s,oid,data.order_id)
+
+ from .knowledge import search,SearchInput
+ evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
+ retrieval_mode='lexical'
+ if os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and os.getenv('LOCAL_EMBEDDING_MODEL') and engine.dialect.name=='postgresql':
+  from fastapi import HTTPException
+  try:
+   evidence=search(SearchInput(query=data.message,hybrid=True),ctx,s);retrieval_mode='hybrid'
+  except HTTPException as exc:
+   if exc.status_code!=503:raise
+   retrieval_mode='lexical_fallback'
  # Structured workflow selection uses no external provider, and never grants permissions.
  workflow=select_workflow(data.message) if data.workflow=='auto' else data.workflow
  selected=TEMPLATES[workflow]
@@ -101,7 +112,7 @@ def analyze(data,ctx,s,history):
  if data.workflow=='auto' and os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true':
   from .local_model import choose_tools
   try:
-   selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()],history);selection_mode='local_model'
+   selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()],{'prior_turns':history,'retrieved_business_evidence':[{'title':d.get('title',''),'content':d.get('content','')[:1200]} for d in evidence['results'][:5]]});selection_mode='local_model'
   except RuntimeError: selection_mode='keyword_fallback'
  run=AgentRun(org_id=oid,order_id=data.order_id,user_id=ctx[0].id,request=data.message,locale=data.locale,status='FAILED',result={})
  try:
@@ -114,24 +125,20 @@ def analyze(data,ctx,s,history):
     events.extend(run_graph(more,snap));selected=selected+more
    except RuntimeError: selection_mode='local_model_partial'
   delegation=[]
-  if data.workflow=='auto' and selection_mode in ('keyword_router','keyword_fallback'):
+  if (data.workflow=='auto' and selection_mode in ('keyword_router','keyword_fallback')) or data.workflow=='recovery':
    delegation=evidence_followups(events,selected)
+   if data.workflow=='recovery':
+    source=next((e for e in events if e['tool']=='optimize_procurement'),None)
+    if source:
+     for name,reason in [('rank_recovery_plans','Compare recorded procurement alternatives'),('validate_constraints','Check recovery feasibility independently')]:
+      if name not in selected and all(d['tool']!=name for d in delegation):
+       delegation.append({'tool':name,'source_trace_id':source['trace_id'],'reason':reason})
    more=[d['tool'] for d in delegation]
    if more:events.extend(run_graph(more,snap));selected=selected+more
-  from .knowledge import search,SearchInput
   from .summaries import summary
-  evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
-  retrieval_mode='lexical'
-  if os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and os.getenv('LOCAL_EMBEDDING_MODEL') and engine.dialect.name=='postgresql':
-   from fastapi import HTTPException
-   try:
-    evidence=search(SearchInput(query=data.message,hybrid=True),ctx,s);retrieval_mode='hybrid'
-   except HTTPException as exc:
-    if exc.status_code!=503:raise
-    retrieval_mode='lexical_fallback'
   localized=summary(data.locale,events,evidence['results'])
   run.status='COMPLETED'
-  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'delegation_decisions':delegation,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':not localized['fallback'],'localized_summary':localized,'retrieval_mode':retrieval_mode,'prior_turns_used':len(history),'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
+  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'delegation_decisions':delegation,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':not localized['fallback'],'localized_summary':localized,'retrieval_mode':retrieval_mode,'knowledge_retrieved_before_selection':True,'prior_turns_used':len(history),'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
  except Exception as exc:
   # Never return internal exception text or sensitive data.
   run.result={'error':'Workflow could not complete. No operational action executed.','error_type':type(exc).__name__,'external_commitments':False}
