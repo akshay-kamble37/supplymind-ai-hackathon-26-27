@@ -97,37 +97,37 @@ const opts=(rows:Row[],label='name')=>rows.map(r=>({value:String(r.id),label:tex
 export default function Home(){
  const [me,setMe]=useState<Me|null>(null),[org,setOrg]=useState<Org|null>(null),[page,setPage]=useState('dashboard'),[locale,setLocale]=useState('en'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[records,setRecords]=useState<Row[]>([]),[dashboard,setDashboard]=useState<Row|null>(null),[lookup,setLookup]=useState<Record<string,Row[]>>({}),[result,setResult]=useState<unknown>(null);
  const [query,setQuery]=useState<RecordQuery>(initialQuery),[total,setTotal]=useState(0);
- const [checkingSession,setCheckingSession]=useState(true);const identityRequest=useRef(0);
+ const [checkingSession,setCheckingSession]=useState(true);const identityRequest=useRef(0);const loadGeneration=useRef(0);
  const root=org?'/organizations/'+encodeURIComponent(org.id):'';
  const role=org?.role??'',logistics=['admin','manager','logistics'].includes(role),planning=['admin','manager','procurement'].includes(role),warehouse=['admin','manager','warehouse'].includes(role),finance=['admin','finance'].includes(role);
  const allowed=(k:string)=>k in sections&&(!technical.has(k)||role==='admin')&&(k!=='audit'||['admin','manager','auditor'].includes(role))&&(k!=='team'||['admin','manager'].includes(role));
  const activeGroup=groups.find(g=>g.pages.includes(page))??groups[0];
  const navigate=(k:string)=>{if(!allowed(k)||k===page)return;setRecords([]);setResult(null);setQuery(initialQuery);setTotal(0);setPage(k)};
  const jump=(k:string,label:string)=> <button type="button" className="text-button" disabled={busy} onClick={()=>navigate(k)}>{ui(locale,label)}</button>;
- async function perform(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn()}catch(e){if(e instanceof ApiError&&e.status===401&&me){identityRequest.current++;setMe(null);setOrg(null);setRecords([]);setLookup({});setDashboard(null);setResult(null);setPage('dashboard');setError('Your session expired. Sign in again to continue.')}else setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
+ async function perform(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn()}catch(e){if(e instanceof ApiError&&e.status===401&&me){identityRequest.current++;loadGeneration.current++;setMe(null);setOrg(null);setRecords([]);setLookup({});setDashboard(null);setResult(null);setPage('dashboard');setError('Your session expired. Sign in again to continue.')}else setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
  async function identity(requireSession=false){const request=++identityRequest.current;try{const user=await api('/auth/me') as Me;if(request!==identityRequest.current)return;setMe(user);setOrg(old=>user.organizations.find(o=>o.id===old?.id)??user.organizations[0]??null)}catch(e){if(request!==identityRequest.current)return;if(!(e instanceof ApiError)||e.status!==401)throw e;setMe(null);setOrg(null);if(requireSession)throw Error('Credentials accepted, but the session could not be restored. Check the localhost hostname and browser cookies.')}}
  useEffect(()=>{let active=true;void identity().catch(e=>{if(active)setError(e instanceof Error?e.message:'Session check failed')}).finally(()=>{if(active)setCheckingSession(false)});const saved=localStorage.getItem('supplymind-locale');if(saved&&locales.some(x=>x[0]===saved))setLocale(saved);return()=>{active=false;identityRequest.current++}},[]);
  useEffect(()=>{document.documentElement.lang=locale;document.documentElement.dir=['ur','ks','sd'].includes(locale)?'rtl':'ltr';localStorage.setItem('supplymind-locale',locale)},[locale]);
- async function load(){if(!org)return;setResult(null);if(page==='dashboard'){setDashboard(await api(root+'/dashboard') as Row);return}
+ async function load(){if(!org)return;const generation=++loadGeneration.current;const current=()=>generation===loadGeneration.current;const apply=<T,>(setter:(value:T)=>void,value:T)=>{if(current())setter(value)};apply(setResult,null);if(page==='dashboard'){apply(setDashboard,await api(root+'/dashboard') as Row);return}
  const byPage:Record<string,string[]>={products:[],suppliers:[],customers:[],inventory:['products','warehouses'],offers:['products','suppliers'],orders:['customers','products'],warehouses:['inventory'],replenishment:[],reports:[],profile:[],team:[],mcp:[],system_status:[],notifications:[],audit:[],copilot:['orders'],integrated:['orders','offers','suppliers','products','warehouses','transport-providers'],twin:['orders','warehouses','offers','twin_snapshots'],knowledge:[],conversations:['orders'],readonlytools:['orders','warehouses','suppliers'],quote_requests:['suppliers','products','offers'],actiontools:['agent_runs','plans','operations','offers','orders','inventory','manual_reservations','suppliers','products','shipments','transport-providers','warehouses']};
- const lookupKeys=['disruptions','business_rules'].includes(page)?[]:byPage[page]??['products','warehouses','suppliers','customers','orders','inventory','offers','shipments','transport-providers','purchases','operations'];const values=await Promise.all(lookupKeys.map(k=>api(root+'/records/'+k)));const standalone=page==='operations'||page==='purchases'?await api(root+'/standalone-purchases') as Row[]:[];const team=page==='actiontools'?await api(root+'/team-members') as Row[]:[];setLookup({...Object.fromEntries(lookupKeys.map((k,i)=>[k,values[i] as Row[]])),standalone,team});
- if(page==='copilot'||page==='integrated'||page==='profile'||page==='twin'||page==='reports'){setRecords([]);return}
- if(page==='team'){setRecords(['admin','manager'].includes(role)?await api(root+'/team-members') as Row[]:[]);return}
- if(page==='business_rules'){setLookup({products:await api(root+'/records/products') as Row[],policies:await api(root+'/offer-policies') as Row[]});setRecords(await api(root+'/records/business_rules') as Row[]);return}
- if(page==='disruptions'){const incidents=await api(root+'/disruption-register') as Row[];const members=['admin','manager'].includes(role)?await api(root+'/team-members') as Row[]:[];setLookup({team:members});setRecords(incidents);return}
- if(page==='workflow_jobs'){const jobs=await api(root+'/records/workflow_jobs') as Row[];setRecords(await Promise.all(jobs.map(j=>api(root+'/workflow-jobs/'+j.id+'/progress') as Promise<Row>)));return}
- if(page==='knowledge'){setRecords(await api(root+'/knowledge/documents') as Row[]);return}
- if(page==='quote_requests'){setRecords(await api(root+'/quotation-register') as Row[]);return}
- if(page==='replenishment'){setRecords(await api(root+'/replenishment') as Row[]);return}
- if(page==='system_status'){setRecords([]);setResult(await api(root+'/system-status'));return}
- if(page==='mcp'){setRecords(await api(root+'/mcp-credentials') as Row[]);return}
- if(page==='conversations'){setRecords(await api(root+'/conversations') as Row[]);return}
- if(page==='readonlytools'){setRecords(await api(root+'/tools') as Row[]);return}
+ const lookupKeys=['disruptions','business_rules'].includes(page)?[]:byPage[page]??['products','warehouses','suppliers','customers','orders','inventory','offers','shipments','transport-providers','purchases','operations'];const values=await Promise.all(lookupKeys.map(k=>api(root+'/records/'+k)));const standalone=page==='operations'||page==='purchases'?await api(root+'/standalone-purchases') as Row[]:[];const team=page==='actiontools'?await api(root+'/team-members') as Row[]:[];apply(setLookup,{...Object.fromEntries(lookupKeys.map((k,i)=>[k,values[i] as Row[]])),standalone,team});
+ if(page==='copilot'||page==='integrated'||page==='profile'||page==='twin'||page==='reports'){apply(setRecords,[]);return}
+ if(page==='team'){apply(setRecords,['admin','manager'].includes(role)?await api(root+'/team-members') as Row[]:[]);return}
+ if(page==='business_rules'){apply(setLookup,{products:await api(root+'/records/products') as Row[],policies:await api(root+'/offer-policies') as Row[]});apply(setRecords,await api(root+'/records/business_rules') as Row[]);return}
+ if(page==='disruptions'){const incidents=await api(root+'/disruption-register') as Row[];const members=['admin','manager'].includes(role)?await api(root+'/team-members') as Row[]:[];apply(setLookup,{team:members});apply(setRecords,incidents);return}
+ if(page==='workflow_jobs'){const jobs=await api(root+'/records/workflow_jobs') as Row[];apply(setRecords,await Promise.all(jobs.map(j=>api(root+'/workflow-jobs/'+j.id+'/progress') as Promise<Row>)));return}
+ if(page==='knowledge'){apply(setRecords,await api(root+'/knowledge/documents') as Row[]);return}
+ if(page==='quote_requests'){apply(setRecords,await api(root+'/quotation-register') as Row[]);return}
+ if(page==='replenishment'){apply(setRecords,await api(root+'/replenishment') as Row[]);return}
+ if(page==='system_status'){apply(setRecords,[]);apply(setResult,await api(root+'/system-status'));return}
+ if(page==='mcp'){apply(setRecords,await api(root+'/mcp-credentials') as Row[]);return}
+ if(page==='conversations'){apply(setRecords,await api(root+'/conversations') as Row[]);return}
+ if(page==='readonlytools'){apply(setRecords,await api(root+'/tools') as Row[]);return}
  const path=page==='notifications'?'/notifications':page==='actiontools'?'/action-tools':page==='knowledge'?'/records/knowledge_documents':'/records/'+page;
- if(pagingConfig[page]){const params=new URLSearchParams({...query,limit:'25',offset:String(query.offset),descending:String(query.descending)});const data=await api(root+'/records-page/'+page+'?'+params) as {items:Row[];total:number};setRecords(data.items);setTotal(data.total);return}
- setRecords(await api(root+path) as Row[]);
+ if(pagingConfig[page]){const params=new URLSearchParams({...query,limit:'25',offset:String(query.offset),descending:String(query.descending)});const data=await api(root+'/records-page/'+page+'?'+params) as {items:Row[];total:number};apply(setRecords,data.items);apply(setTotal,data.total);return}
+ apply(setRecords,await api(root+path) as Row[]);
  }
- useEffect(()=>{if(org)void perform(load)},[org?.id,page,query]);
+ useEffect(()=>{if(org)void perform(load);return()=>{loadGeneration.current++}},[org?.id,page,query]);
  async function continueWorkflow(job:Row){await perform(async()=>{
   const target=root+'/workflow-jobs/'+encodeURIComponent(String(job.id));
   let current=job;
