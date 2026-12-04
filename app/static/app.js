@@ -177,7 +177,19 @@ async function render(){
    const meter=node('progress');meter.max=p.steps_total;meter.value=p.steps_completed;meter.setAttribute('aria-label','Workflow progress');c.append(meter);
    for(const e of p.events)c.append(node('p',e.agent+' · '+pretty(e.tool)+' · '+Math.round(e.duration_ms)+' ms','note'));
    if(p.next_attempt_at&&p.next_attempt_at>Date.now()/1000)c.append(node('p','Retry scheduled for '+new Date(p.next_attempt_at*1000).toLocaleTimeString(),'note'));
-   if(p.status==='QUEUED')c.append(button('Process next step',async()=>{await api(path('/workflow-jobs/'+p.id+'/process'),{});await render()}));
+   if(p.status==='QUEUED')c.append(button('Run / resume workflow',async()=>{
+    const target=path('/workflow-jobs/'+encodeURIComponent(p.id)),deadline=Date.now()+90000;
+    let current=p;
+    for(let batch=0;batch<12&&Date.now()<deadline;batch++){
+     if(current.status!=='QUEUED'||Number(current.next_attempt_at)>Date.now()/1000)break;
+     const previous=Number(current.steps_completed);
+     current=await api(target+'/drain',{});
+     status.textContent='Workflow: '+current.steps_completed+' of '+current.steps_total+' tools completed';
+     const meter=c.querySelector('progress');if(meter){meter.max=Number(current.steps_total)||1;meter.value=Number(current.steps_completed)||0}
+     if(current.status!=='QUEUED'||Number(current.next_attempt_at)>Date.now()/1000||Number(current.steps_completed)<=previous)break;
+    }
+    await render();status.textContent=current.status==='COMPLETED'?'Analysis complete. Review evidence and request approval.':current.status==='QUEUED'?'Progress saved. Resume when ready.':'Workflow '+current.status.toLowerCase()+'. Review recorded progress.';
+   }));
    if(p.status==='FAILED'&&p.manual_retries<2)c.append(button('Retry failed workflow',async()=>{await api(path('/workflow-jobs/'+p.id+'/retry'),{});await render()}));
    if(p.status==='COMPLETED'&&p.run_id&&p.requested_by===me.id)c.append(button('Request recovery approval',async()=>{await api(path('/agent-runs/'+p.run_id+'/request-approval'),{});await navigate('plans')}));
    content.append(c)
