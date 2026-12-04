@@ -4,7 +4,7 @@ class RequestBounds:
     def __init__(self,app):self.app=app
     async def __call__(self,scope,receive,send):
         path=scope.get('path','')
-        if scope['type']!='http' or not path.startswith('/api/') or scope.get('method') in ('GET','HEAD','OPTIONS'):
+        if scope['type']!='http' or not (path.startswith('/api/') or path.startswith('/mcp/')) or scope.get('method') in ('GET','HEAD','OPTIONS'):
             return await self.app(scope,receive,send)
         limit=2_900_000 if path.endswith('/knowledge/pdf') else 16_384 if path.startswith('/api/v1/auth/') else 131_072
         async def reject(status,message):

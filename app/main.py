@@ -26,7 +26,16 @@ if PROD: raise RuntimeError('Pilot release: production disabled until identity v
 @asynccontextmanager
 async def lifespan(app):
  if not HOSTED and not PROD: Base.metadata.create_all(engine)
- yield
+ if os.getenv('ENABLE_HOSTED_MCP','false').lower()=='true':
+  from .hosted_mcp import build
+  server,transport=build()
+  # One fresh session manager per application lifespan; mount before serving.
+  from starlette.routing import Mount
+  route=Mount('/mcp',app=transport);app.router.routes.append(route)
+  try:
+   async with server.session_manager.run():yield
+  finally:app.router.routes.remove(route)
+ else:yield
 app=FastAPI(title='SupplyMind AI',version='0.1.0',lifespan=lifespan)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')

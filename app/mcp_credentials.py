@@ -4,7 +4,7 @@ from fastapi import Depends,Request
 from pydantic import Field
 from sqlalchemy import select
 from .db import *
-from .main import app,P,db,org_context,owned,lock_org,guard,audit,digest,error,Schema,ToolInput,tool_execute
+from .main import app,P,db,org_context,owned,lock_org,guard,audit,digest,error,Schema,ToolInput,tool_execute,require_verified
 from .tools import metadata
 from .knowledge import search,SearchInput
 class IssueInput(Schema):
@@ -33,6 +33,7 @@ def authenticate(org_id:str,request:Request,s=Depends(db,scope="function")):
     if not row or row.revoked_at is not None or row.expires<=now():error(401,'Invalid or expired MCP credential')
     u=s.get(User,row.user_id);m=s.scalar(select(Membership).where(Membership.org_id==org_id,Membership.user_id==row.user_id))
     if not u or not m:error(401,'Membership unavailable')
+    require_verified(u)
     return (u,m)
 @app.get(P+'/mcp/tools')
 def list_tools(ctx=Depends(authenticate,scope="function")):return metadata()

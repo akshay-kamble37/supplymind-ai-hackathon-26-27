@@ -150,3 +150,6 @@ Added approval freshness checks for shipment schedules and backend regression te
 
 ## Phase A authentication abuse controls
 Added bounded ASGI request bodies (including streamed input), account-level login/reset rate limits alongside peer limits, optional verified-email enforcement with SMTP startup configuration checks, password-change/reset revocation of scoped MCP tokens, and restricted browser capability headers. Production guard remains intact; SMTP and safe-browsing review still require external configuration. Added account-limit and request-size regressions; CI pending.
+
+## Phase A native MCP transport
+Implemented optional native stateless Streamable HTTP with the Python MCP SDK, one lifespan-managed transport instance, scoped bearer checks on every request and tool invocation, host allowlist, browser-origin rejection, bounded requests, per-peer and per-token throttles, registry resource and all registered read-only tools. Existing Render service can host it without a separate instance. Disabled by default pending protocol integration tests and hosting security review; no claim of live MCP deployment.
