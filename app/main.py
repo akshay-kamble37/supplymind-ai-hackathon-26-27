@@ -4,7 +4,7 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select, text, func
@@ -30,7 +30,16 @@ app=FastAPI(title='SupplyMind AI',version='0.1.0',lifespan=lifespan)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
 @app.api_route('/',methods=['GET','HEAD'],include_in_schema=False)
-def home(): return FileResponse(STATIC/'index.html')
+def home():
+ # Asset fingerprints prevent mixed old/new frontend bundles after deployment.
+ html=(STATIC/'index.html').read_text(encoding='utf-8')
+ for filename in ('app.js','style.css'):
+  fingerprint=hashlib.sha256((STATIC/filename).read_bytes()).hexdigest()[:16]
+  html=html.replace('/static/'+filename,'/static/'+filename+'?v='+fingerprint)
+ return HTMLResponse(html,headers={'Cache-Control':'no-store'})
+@app.get('/api/v1/ui-version')
+def ui_version():
+ return {'workspace':'0.3.1','commit':os.getenv('RENDER_GIT_COMMIT','')[:12],'assets':{f:hashlib.sha256((STATIC/f).read_bytes()).hexdigest()[:16] for f in ('app.js','style.css')}}
 def error(code,msg): raise HTTPException(code,msg)
 @app.middleware('http')
 async def security(request,call_next):
@@ -49,7 +58,7 @@ async def security(request,call_next):
  log.info('request_id=%s method=%s status=%s duration_ms=%s',correlation,request.method,response.status_code,round((time.monotonic()-started)*1000,2))
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
  response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
- if request.url.path.startswith('/api/'): response.headers['Cache-Control']='no-store'
+ if request.url.path.startswith(('/api/','/static/')) or request.url.path=='/': response.headers['Cache-Control']='no-store'
  return response
 @app.exception_handler(IntegrityError)
 async def conflict(request,exc): return JSONResponse({'detail':'Conflicting or invalid record'},409)
@@ -165,7 +174,12 @@ def accept(data:TokenInput,u=Depends(user,scope="function"),s=Depends(db,scope="
  if not i or i.used or i.expires<=now() or i.email!=u.email: error(400,'Invalid, expired or mismatched invitation')
  lock_org(s,i.org_id); m=Membership(org_id=i.org_id,user_id=u.id,role=i.role); s.add(m); i.used=True; audit(s,(u,m),'invitation.accepted',{'id':i.id}); return {'org_id':i.org_id,'role':i.role}
 def create(s,ctx,model,data,action):
- guard(ctx,WRITE); oid=ctx[1].org_id; lock_org(s,oid); obj=model(org_id=oid,**data); s.add(obj); s.flush(); audit(s,ctx,action,{'id':obj.id}); return output(obj)
+ guard(ctx,WRITE); oid=ctx[1].org_id; lock_org(s,oid)
+ for key in ('name','sku','code'):
+  if key in data:
+   data[key]=data[key].strip()
+   if not data[key]: error(422,'Name or code cannot be blank')
+ obj=model(org_id=oid,**data); s.add(obj); s.flush(); audit(s,ctx,action,{'id':obj.id}); return output(obj)
 @app.post(P+'/products')
 def product(data:ProductInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): guard(ctx,PLAN); return create(s,ctx,Product,data.model_dump(),'product.created')
 @app.post(P+'/warehouses')
