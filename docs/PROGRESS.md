@@ -87,3 +87,6 @@ Added persisted recipient-scoped notifications, team member selection for admin/
 
 ## Lifecycle implementation
 Added manual reservation/release ledger, internal quotation request records, cancellation of unexecuted purchase drafts, product-specific reorder and penalty rules, typed action registrations and UI. Manual reservations must be released before recovery planning to avoid double allocation. No real supplier dispatch or financial transaction. Migration 0008 additive; runtime not yet verified.
+
+## Calculation and evidence tools
+Added configured reorder level, penalty scenario, comparable simulation savings, supplier purchase history/risk evidence, integrated single-shipment procurement/transport candidate and isolated recovery simulation. Historical delivery metrics remain unavailable rather than fabricated. Integrated candidate is not automatically executed. 34 read-only plus 15 governed action entries (49 callable entries including extra and partial tools). Full original scope not claimed; route optimization, shipment creation/rescheduling and broader historical supplier metrics need further work. Comprehensive tests deferred.

@@ -315,6 +315,8 @@ def tool_snapshot(s,oid,order_id):
  snap['demo']=s.get(Organization,oid).demo
  rule=s.scalar(select(BusinessRule).where(BusinessRule.org_id==oid,BusinessRule.product_id==snap['order']['product_id']))
  snap['business_rule']=output(rule) if rule else None
+ offer_ids=[o['id'] for o in snap['offers']]
+ snap['supplier_purchase_history']=[output(p) for p in s.scalars(select(Purchase).where(Purchase.org_id==oid,Purchase.offer_id.in_(offer_ids))).all()]
  return snap
 from . import intelligence
 

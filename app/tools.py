@@ -115,3 +115,49 @@ REGISTRY.update({
  'calculate_performance_metrics':('Simulation','Calculate fill rates from persisted simulations',performance),
  'rank_recovery_plans':('Optimization','Rank feasible offer-exclusion candidates',rank),
 })
+
+def reorder(s):
+    rule=s.get('business_rule')
+    if not rule: return {'status':'CONFIGURATION_REQUIRED','reason':'Configure product replenishment rule'}
+    target=rule['daily_demand']*rule['replenishment_days']+rule['safety_stock']
+    return {'status':'CALCULATED','reorder_level':target,'available':available(s),'replenishment_units':max(0,target-available(s)),'rule_id':rule['id']}
+def penalty(s):
+    rule=s.get('business_rule')
+    if not rule: return {'status':'CONFIGURATION_REQUIRED','reason':'Configure contractual penalty rule'}
+    plan=optimize(s)
+    # No invented future delay: report only the configured cost per unit-day and
+    # the exposure for one hypothetical day of unfulfilled demand.
+    return {'status':'SCENARIO_ONLY','unfulfilled_units':plan['unmet'],'penalty_per_unit_day_paise':rule['penalty_paise_per_unit_day'],'one_day_exposure_paise':plan['unmet']*rule['penalty_paise_per_unit_day'],'rule_id':rule['id']}
+def savings(s):
+    histories=s.get('simulations',[])
+    results=[]
+    for row in histories:
+        b=row['result'].get('baseline',{}); a=row['result'].get('scenario',{})
+        if b.get('solver_status')=='OPTIMAL' and a.get('solver_status')=='OPTIMAL' and b.get('fulfilled_by_deadline')==a.get('fulfilled_by_deadline'):
+            results.append({'simulation_id':row['id'],'savings_paise':b['procurement_cost_paise']-a['procurement_cost_paise']})
+    return {'comparisons':results,'scope':'procurement costs of stored scenarios with equal on-time units; negative means higher cost'}
+def supplier_risk(s):
+    results=[]
+    for offer in s['offers']:
+        purchases=[p for p in s.get('supplier_purchase_history',[]) if p['offer_id']==offer['id']]
+        results.append({'offer_id':offer['id'],'supplier':offer['supplier'],'deadline_slack_days':s['order']['deadline_days']-offer['lead_days'],'active':offer['active'],'recorded_purchase_count':len(purchases),'recorded_units':sum(p['quantity'] for p in purchases),'on_time_delivery_rate':None,'scope':'purchase history and current lead-time constraints; historical delivery reliability unavailable'})
+    return {'suppliers':results}
+def integrated(s):
+    plan=optimize(s)
+    # Procurement readiness and onward transport are separate stages.
+    opts=[o for o in carriers(s)['options'] if plan['estimated_ready_days']+o['lead_days']<=s['order']['deadline_days'] and plan['procurement_cost_paise']+o['cost_paise']<=plan['budget_available_paise']]
+    if plan['solver_status']!='OPTIMAL' or not opts:
+        return {'status':'INFEASIBLE_OR_UNCONFIGURED','procurement_candidate':plan,'transport_candidates':opts,'scope':'single shipment, configured flat transport quotes'}
+    selected=min(opts,key=lambda o:(o['cost_paise'],o['lead_days'],o['id']))
+    return {'status':'FEASIBLE_CANDIDATE','procurement_candidate':plan,'transport':selected,'total_cost_paise':plan['procurement_cost_paise']+selected['cost_paise'],'estimated_days':plan['estimated_ready_days']+selected['lead_days'],'scope':'single shipment; candidate only, not approved for execution'}
+def recovery_sim(s):
+    from .intelligence import simulate_events
+    return {'scenario':simulate_events(s),'scope':'current computed candidate, isolated simulation'}
+REGISTRY.update({
+ 'calculate_reorder_level':('Inventory','Calculate product reorder threshold from configured rule',reorder),
+ 'calculate_penalty_cost':('Finance','Calculate one-day penalty scenario using configured contractual rule',penalty),
+ 'calculate_cost_savings':('Finance','Compare equivalent stored simulation procurement costs',savings),
+ 'evaluate_supplier_risk':('Procurement','Report recorded purchase history and current supplier constraints',supplier_risk),
+ 'optimize_supply_chain_plan':('Optimization','Evaluate a procurement and onward transport candidate',integrated),
+ 'simulate_recovery_plan':('Simulation','Simulate the current recovery candidate without modifying operations',recovery_sim),
+})
