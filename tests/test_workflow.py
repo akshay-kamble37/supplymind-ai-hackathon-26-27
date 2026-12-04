@@ -667,3 +667,28 @@ def test_integrated_carrier_reschedule_compensation(setup):
     graph=get(a,root+'/digital-twin/'+order)
     assert any(n['id']==replacement['id'] for n in graph['nodes'])
     assert not any(n['id']==first['id'] for n in graph['nodes'])
+
+def test_portfolio_scenario_isolated(setup):
+    a,f,o,root,order=setup
+    existing=get(a,root+'/records/orders')[0]
+    other=post(a,root+'/orders',{'customer_id':existing['customer_id'],'product_id':existing['product_id'],'quantity':10,'deadline_days':3})
+    stock=get(a,root+'/records/inventory')[0]
+    post(a,root+'/inventory',{'product_id':stock['product_id'],'warehouse_id':stock['warehouse_id'],'quantity':130})
+    carrier=post(a,root+'/transport-providers',{'name':'Scenario carrier','capacity':210,'cost_paise':10000,'lead_days':1},201)
+    before=get(a,root+'/records/inventory')
+    r=post(a,root+'/portfolio/simulate',{'order_ids':[order,other['id']],'disabled_carrier_id':carrier['id']})
+    assert r['baseline']['full_solution_found'] and not r['scenario']['full_solution_found']
+    assert r['cost_change_paise'] is None and r['isolated']
+    assert 'source_fingerprint' not in r['scenario'] and 'source_fingerprint' not in r['baseline']
+    assert get(a,root+'/records/inventory')==before and get(a,root+'/records/plans')==[]
+    assert get(a,root+'/dashboard')['committed_paise']==0
+
+def test_operational_pdf_export(setup):
+    from pypdf import PdfReader
+    from io import BytesIO
+    a,f,o,root,order=setup
+    result=a.get('/api/v1'+root+'/reports/summary.pdf')
+    assert result.status_code==200 and result.headers['content-type']=='application/pdf'
+    text=' '.join(p.extract_text() for p in PdfReader(BytesIO(result.content)).pages)
+    assert 'Operational summary' in text and '3,000,000.00' in text
+    assert o.get('/api/v1'+root+'/reports/summary.pdf').status_code==404

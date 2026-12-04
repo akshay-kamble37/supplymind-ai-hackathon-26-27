@@ -138,6 +138,28 @@ def report_csv(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="fun
             writer.writerow(['budget',key.removesuffix('_paise'),str(value//100)+'.'+str(value%100).zfill(2),'INR'])
         else:writer.writerow(['inventory',key,value,'units'])
     return Response(stream.getvalue(),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="supplymind-summary.csv"','Cache-Control':'no-store'})
+@app.get(P+'/reports/summary.pdf')
+def report_pdf(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    from io import BytesIO
+    from datetime import datetime,timezone
+    from fastapi.responses import Response
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle
+    data=report(ctx,s);buffer=BytesIO()
+    styles=getSampleStyleSheet()
+    rows=[['Category','Metric','Value','Unit']]
+    for key,value in data.items():
+        if isinstance(value,dict):
+            for label,count in sorted(value.items()):rows.append([key.replace('_by_status','').title(),str(label)[:80],str(count),'records'])
+        elif key.endswith('_paise'):rows.append(['Budget',key.removesuffix('_paise').replace('_',' ').title(),f'{value//100:,}.{value%100:02d}','INR'])
+        else:rows.append(['Inventory',key.replace('_',' ').title(),str(value),'units'])
+    table=Table(rows,colWidths=[100,190,105,65],repeatRows=1)
+    table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#123b49')),('TEXTCOLOR',(0,0),(-1,0),colors.white),('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#eef4f5')]),('VALIGN',(0,0),(-1,-1),'TOP'),('FONTSIZE',(0,0),(-1,-1),9),('BOTTOMPADDING',(0,0),(-1,-1),9)]))
+    doc=SimpleDocTemplate(buffer,pagesize=A4,title='SupplyMind AI operational summary',author='SupplyMind AI',leftMargin=50,rightMargin=50,topMargin=48,bottomMargin=48)
+    doc.build([Paragraph('SupplyMind AI',styles['Title']),Paragraph('Operational summary',styles['Heading2']),Paragraph('Generated '+datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),styles['Normal']),Spacer(1,14),table,Spacer(1,12),Paragraph('Recorded internal operations only. This report does not establish external supplier or carrier commitments.',styles['Normal'])])
+    return Response(buffer.getvalue(),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="supplymind-summary.pdf"','Cache-Control':'no-store'})
 @app.get(P+'/approvals')
 def approvals(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id

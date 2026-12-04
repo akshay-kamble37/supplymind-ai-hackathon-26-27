@@ -145,3 +145,38 @@ def decide(op,decision,ctx,s):
                 op.result={'plans':children,'total_cost_paise':result['total_cost_paise'],'verified':True,'external_commitments':False};op.status='EXECUTED'
     audit(s,ctx,'portfolio.'+decision,{'id':op.id,'status':op.status});status_changed(s,oid,op.creator_id,ctx[0].id,op.id,'portfolio recovery',op.status);s.flush()
     return output(op)
+
+class ScenarioInput(PortfolioInput):
+    disabled_warehouse_id:str|None=None
+    disabled_supplier_id:str|None=None
+    disabled_carrier_id:str|None=None
+    supplier_delay_days:int=Field(default=0,ge=0,le=365)
+    transport_delay_days:int=Field(default=0,ge=0,le=365)
+    demand_percent:int=Field(default=100,ge=100,le=200)
+
+@app.post(P+'/portfolio/simulate')
+def simulate(data:ScenarioInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    from copy import deepcopy
+    oid=ctx[1].org_id;lock_org(s,oid)
+    original=source(s,oid,data.order_ids)
+    if data.disabled_warehouse_id:owned(s,Warehouse,data.disabled_warehouse_id,oid)
+    if data.disabled_supplier_id:owned(s,Supplier,data.disabled_supplier_id,oid)
+    if data.disabled_carrier_id:owned(s,TransportProvider,data.disabled_carrier_id,oid)
+    changed=deepcopy(original)
+    for snap in changed['orders']:
+        order=snap['order'];order['quantity']=(order['quantity']*data.demand_percent+99)//100
+        if order['quantity']>10**7:error(422,'Scenario demand exceeds supported limit')
+        snap['stock']=[x for x in snap['stock'] if x['warehouse_id']!=data.disabled_warehouse_id]
+        for offer in snap['offers']:
+            if offer['supplier_id']==data.disabled_supplier_id:offer['active']=False
+            offer['lead_days']+=data.supplier_delay_days
+    changed['providers']=[x for x in changed['providers'] if x['id']!=data.disabled_carrier_id]
+    for provider in changed['providers']:provider['lead_days']+=data.transport_delay_days
+    def compare(source_data):
+        r=solve(source_data,data.objective)
+        r.pop('source_fingerprint',None)
+        return {**r,'demand_units':sum(x['order']['quantity'] for x in source_data['orders']),'full_solution_found':bool(r.get('plans')),'max_arrival_days':max((x['candidate']['arrival_days'] for x in r.get('plans',[])),default=None)}
+    baseline=compare(original);scenario=compare(changed)
+    comparable=baseline['full_solution_found'] and scenario['full_solution_found']
+    recommendation=('Review the recorded capacity and deadline constraints; no complete feasible scenario was established.' if not scenario['full_solution_found'] else 'Review the scenario allocation and compare cost and arrival estimates before changing business records.')
+    return {'baseline':baseline,'scenario':scenario,'cost_change_paise':scenario['total_cost_paise']-baseline['total_cost_paise'] if comparable else None,'arrival_change_days':scenario['max_arrival_days']-baseline['max_arrival_days'] if comparable else None,'recommendation':recommendation,'isolated':True,'external_commitments':False}

@@ -231,3 +231,6 @@ Added deterministic recommendation rules tied to tool trace IDs, 16 additional d
 
 ## Governed integrated shipment replacement
 Replaced the integrated-rescheduling block with an explicit separately approved internal carrier replacement. Schedule lineage is derived from immutable predecessor IDs, not ambiguous timestamps. Execution applies only the price difference to committed budget, retains original schedule evidence, checks shared portfolio carrier capacity and prevents replay. Verification reconciles the replacement chain, and the digital twin displays the actual current carrier. Non-integrated schedules remain quote-only. No external cancellation, booking or refund. CI pending.
+
+## Multi-order what-if and operational PDF export
+Added isolated multi-order baseline/scenario comparisons for warehouse, supplier and carrier outages, supplier/transit delay and demand increase. Uses the shared-capacity solver with copied inputs, reports full-feasibility and cost/arrival differences only when comparable, and never exposes a scenario fingerprint for approval. Both workspaces have structured controls. Added tenant-scoped PDF operational summary with database-derived status, inventory and INR budget values alongside CSV. Disposable tests verify no operational mutation and actual PDF contents. CI pending.
