@@ -17,7 +17,7 @@ const human=(value:string)=>value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpp
 const isRecord=(x:unknown):x is Row=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const text=(x:unknown)=>x==null?'—':typeof x==='object'?JSON.stringify(x):String(x);
 const rupees=(x:unknown)=>new Intl.NumberFormat(typeof document!=='undefined'?document.documentElement.lang||'en-IN':'en-IN',{style:'currency',currency:'INR'}).format(Number(x)/100);
-class ApiError extends Error { constructor(message:string,public readonly status:number){super(message)} }
+class ApiError extends Error { constructor(message:string,public readonly status:number,public readonly requestId:string|null=null){super(requestId?message+' (Request ID: '+requestId+')':message)} }
 let readiness:Promise<void>|null=null;
 let lastResponse=0;
 const wait=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
@@ -47,7 +47,7 @@ async function api(path:string,data?:unknown){
  const {response:res,raw}=result;let value:unknown;
  try{value=JSON.parse(raw)}catch{lastResponse=0;throw new ApiError(write?'The service returned an unexpected response. Check whether the operation completed before retrying.':'The backend is starting or unavailable. Please retry.',res.status>=400?res.status:503)}
  if(res.status>=500)lastResponse=0;else lastResponse=Date.now();
- if(!res.ok){const detail=isRecord(value)?value.detail:null;throw new ApiError(typeof detail==='string'?detail:Array.isArray(detail)?detail.map(x=>isRecord(x)?text(x.msg):text(x)).join('; '):'Request failed',res.status)}
+ if(!res.ok){const detail=isRecord(value)?value.detail:null;throw new ApiError(typeof detail==='string'?detail:Array.isArray(detail)?detail.map(x=>isRecord(x)?text(x.msg):text(x)).join('; '):'Request failed',res.status,res.headers.get('X-Request-ID'))}
  return value;
 }
 function Form({fields,label,onSubmit,busy,locale='en'}:{fields:Field[];label:string;onSubmit:(d:Row)=>Promise<void>;busy:boolean;locale?:string}){
