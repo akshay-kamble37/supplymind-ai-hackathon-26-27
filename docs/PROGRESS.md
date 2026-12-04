@@ -187,3 +187,6 @@ Connected quotation requests to immutable audit-backed recorded offer terms and 
 
 ## Phase A workflow retry and progress
 Added complete analysis-input fingerprinting for new queued jobs, persisted exponential backoff and bounded administrator/requester retry, original requester authorization rechecks, due-job selection, and read-only progress with trace IDs and step counts. Both workspaces show checkpoint progress, manual retry and separately governed recovery approval creation. Old partially executed checkpoints without a full fingerprint are marked stale rather than combining inconsistent evidence. No autonomous financial execution or hosted worker activation. Regression tests added; CI pending.
+
+## Phase A document index management and operational export
+Added tenant-scoped document register with actual embedding coverage, bounded transactional reindex batches, explicit index removal while retaining historical workflow evidence, PDF upload controls and retrieval-mode selection in both workspaces. Added actual CSV operational summary export with protected spreadsheet status cells and INR budget values. Tests use an injected deterministic embedding result only to validate index management; no external model connection is claimed. CI pending.

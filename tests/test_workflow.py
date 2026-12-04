@@ -341,3 +341,26 @@ def test_workflow_backoff_and_bounded_retry(setup,monkeypatch):
     plan=post(a,root+'/agent-runs/'+p['run_id']+'/request-approval')
     assert plan['status']=='AWAITING_APPROVAL'
     assert get(a,root+'/dashboard')['committed_paise']==0
+
+def test_document_index_management(setup,monkeypatch):
+    from app import knowledge
+    a,f,o,root,order=setup
+    d=post(a,root+'/knowledge',{'title':'Local policy','content':'Quarantine damaged inventory before dispatch.'},201)
+    assert get(a,root+'/knowledge/documents')[0]['chunk_count']==1
+    assert post(a,root+'/knowledge/search',{'query':'damaged inventory'})['results'][0]['document_id']==d['id']
+    url=root+'/knowledge/documents/'+d['id']
+    post(o,url+'/reindex',{'offset':0},404)
+    post(f,url+'/reindex',{'offset':0},403)
+    monkeypatch.setattr(knowledge,'embed',lambda value:('local:test',[1.0]+[0.0]*767))
+    assert post(a,url+'/reindex',{'offset':0})['indexed']==1
+    assert get(a,root+'/knowledge/documents')[0]['indexed_chunks']==1
+    post(a,url+'/remove',{'confirm':False},422)
+    assert post(a,url+'/remove',{'confirm':True})['historical_workflow_evidence_retained']
+    assert not post(a,root+'/knowledge/search',{'query':'damaged inventory'})['results']
+
+def test_operational_csv_export(setup):
+    a,f,o,root,order=setup
+    result=a.get('/api/v1'+root+'/reports/summary.csv')
+    assert result.status_code==200 and 'text/csv' in result.headers['content-type']
+    assert 'Category,Metric,Value,Unit' in result.text and 'budget,budget,3000000.00,INR' in result.text
+    assert o.get('/api/v1'+root+'/reports/summary.csv').status_code==404

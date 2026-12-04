@@ -2,9 +2,9 @@
 import os,json,hashlib,re,urllib.request,math
 from fastapi import Depends
 from pydantic import Field
-from sqlalchemy import select,text
+from sqlalchemy import select,text,func,delete
 from .db import *
-from .main import app,P,db,org_context,guard,lock_org,audit,output,error,Schema,MODELS
+from .main import app,P,db,org_context,guard,lock_org,owned,audit,output,error,Schema,MODELS
 class DocumentInput(Schema):
     title:str=Field(min_length=1,max_length=200)
     content:str=Field(min_length=1,max_length=12000)
@@ -90,3 +90,41 @@ def ingest_pdf(data:PdfInput,ctx=Depends(org_context,scope="function"),s=Depends
         if not any(c.strip() and not c.startswith('[Page ') for c in content.splitlines()):raise ValueError()
     except Exception:error(422,'Unsupported PDF: use an unencrypted text PDF, at most 20 pages and 2 MB, with bounded extracted text')
     return ingest(DocumentInput(title=data.title,content=content,embed=data.embed),ctx,s)
+
+class ReindexInput(Schema):
+    offset:int=Field(default=0,ge=0,le=1000)
+
+@app.get(P+'/knowledge/documents')
+def document_register(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
+    documents=s.scalars(select(KnowledgeDocument).where(KnowledgeDocument.org_id==oid).order_by(KnowledgeDocument.created_at.desc(),KnowledgeDocument.id).limit(200)).all()
+    result=[]
+    for d in documents:
+        chunks=s.scalars(select(KnowledgeChunk).where(KnowledgeChunk.org_id==oid,KnowledgeChunk.document_id==d.id).order_by(KnowledgeChunk.sequence)).all()
+        models=sorted({c.embedding_model for c in chunks if c.embedding_model})
+        result.append({**output(d),'chunk_count':len(chunks),'indexed_chunks':sum(c.embedding_model is not None and c.embedding is not None for c in chunks),'embedding_models':models})
+    return result
+
+@app.post(P+'/knowledge/documents/{document_id}/reindex')
+def reindex(document_id:str,data:ReindexInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager'});oid=ctx[1].org_id;lock_org(s,oid);owned(s,KnowledgeDocument,document_id,oid)
+    chunks=s.scalars(select(KnowledgeChunk).where(KnowledgeChunk.org_id==oid,KnowledgeChunk.document_id==document_id).order_by(KnowledgeChunk.sequence).offset(data.offset).limit(4)).all()
+    if not chunks:error(422,'No chunks in this batch')
+    # All updates are transactional; failure preserves the previous index.
+    for chunk in chunks:
+        model,vector=embed(chunk.content);chunk.embedding_model=model;chunk.embedding=vector
+    count=s.scalar(select(func.count()).select_from(KnowledgeChunk).where(KnowledgeChunk.org_id==oid,KnowledgeChunk.document_id==document_id))
+    next_offset=data.offset+len(chunks)
+    audit(s,ctx,'knowledge.reindexed',{'id':document_id,'offset':data.offset,'count':len(chunks)})
+    return {'indexed':len(chunks),'total_chunks':count,'next_offset':next_offset if next_offset<count else None}
+
+class RemoveDocumentInput(Schema):
+    confirm:bool=False
+@app.post(P+'/knowledge/documents/{document_id}/remove')
+def remove_document(document_id:str,data:RemoveDocumentInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager'});oid=ctx[1].org_id;lock_org(s,oid)
+    if not data.confirm:error(422,'Explicit document removal confirmation required')
+    document=owned(s,KnowledgeDocument,document_id,oid)
+    s.execute(delete(KnowledgeChunk).where(KnowledgeChunk.org_id==oid,KnowledgeChunk.document_id==document_id))
+    s.delete(document);audit(s,ctx,'knowledge.removed',{'id':document_id})
+    return {'removed_from_index':True,'historical_workflow_evidence_retained':True}

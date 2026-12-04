@@ -120,6 +120,24 @@ def report(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functio
     def counts(model,column):
         return {str(k):v for k,v in s.execute(select(column,func.count()).where(model.org_id==oid).group_by(column))}
     return {'orders_by_status':counts(Order,Order.status),'disruptions_by_status':counts(Disruption,Disruption.status),'plans_by_status':counts(Plan,Plan.status),'shipments_by_status':counts(Shipment,Shipment.status),'inventory_units':s.scalar(select(func.coalesce(func.sum(Stock.quantity),0)).where(Stock.org_id==oid)),'reserved_units':s.scalar(select(func.coalesce(func.sum(Stock.reserved),0)).where(Stock.org_id==oid)),'budget_paise':org.budget_paise,'committed_paise':org.committed_paise,'remaining_paise':org.budget_paise-org.committed_paise}
+@app.get(P+'/reports/summary.csv')
+def report_csv(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    import csv,io
+    from fastapi.responses import Response
+    data=report(ctx,s);stream=io.StringIO(newline='')
+    writer=csv.writer(stream)
+    writer.writerow(['Category','Metric','Value','Unit'])
+    for key,value in data.items():
+        if isinstance(value,dict):
+            for label,count in sorted(value.items()):
+                # Status labels are stored operational values. Escape formula prefixes.
+                label=str(label)
+                if label.startswith(('=','+','-','@','\t','\r','\n')):label="'"+label
+                writer.writerow([key,label,count,'records'])
+        elif key.endswith('_paise'):
+            writer.writerow(['budget',key.removesuffix('_paise'),str(value//100)+'.'+str(value%100).zfill(2),'INR'])
+        else:writer.writerow(['inventory',key,value,'units'])
+    return Response(stream.getvalue(),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="supplymind-summary.csv"','Cache-Control':'no-store'})
 @app.get(P+'/approvals')
 def approvals(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id
