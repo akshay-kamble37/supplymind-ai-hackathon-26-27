@@ -99,3 +99,6 @@ Added additive migration 0010, shortage-driven durable queue with snapshot dedup
 
 ## Next.js workspace source
 Added separate React/TypeScript Next.js frontend with same-origin API rewrite, core auth/organization and role-aware business views, recovery, workflow queue, tool gateway, notification and knowledge interfaces. Existing Render frontend retained. 23 locale choices; partial English/Hindi/Marathi translations and explicit English fallback for remaining languages. Not a full 23-language UI, 50 separate pages or verified Vercel release. Dependencies and build not yet validated. Existing Vercel project detected as FastAPI; no project settings changed.
+
+## Account recovery and frontend build
+Added optional SMTP SSL email verification/reset, expiring hashed single-use tokens, session revocation, request throttles, Render workspace forms, and frontend CI build. Email delivery is disabled until securely configured; demo login does not require verified email. Production guard remains. Migration 0011 adds token storage and a nullable verification column. No credentials or email sent in this session. Final tests remain outstanding.

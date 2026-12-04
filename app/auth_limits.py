@@ -13,6 +13,10 @@ from .db import AuthRateLimit, Session, engine
 LIMITS = {
     '/api/v1/auth/login': (20, 60),
     '/api/v1/auth/register': (60, 3600),
+    '/api/v1/auth/request-verification': (4, 600),
+    '/api/v1/auth/request-password-reset': (4, 600),
+    '/api/v1/auth/verify-email': (10, 600),
+    '/api/v1/auth/reset-password': (10, 600),
 }
 
 def consume(path: str, peer: str) -> tuple[bool, int]:

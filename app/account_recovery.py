@@ -1,0 +1,64 @@
+"""Optional SMTP account recovery. Tokens are never returned by the API."""
+import os,secrets,smtplib,ssl,logging
+from email.message import EmailMessage
+from fastapi import Depends
+from pydantic import Field
+from sqlalchemy import select,delete,update
+from .db import AccountToken,LoginSession,User,now
+from .main import app,db,user,email,digest,error,Schema,PH,TokenInput
+log=logging.getLogger(__name__)
+class EmailInput(Schema):
+    email:str=Field(max_length=254)
+class ResetInput(TokenInput):
+    password:str=Field(min_length=12,max_length=128)
+def configured():
+    return os.getenv('ENABLE_ACCOUNT_EMAIL','false').lower()=='true' and all(os.getenv(x) for x in ('SMTP_HOST','SMTP_USER','SMTP_PASSWORD','SMTP_FROM'))
+def issue(s,u,purpose):
+    token=secrets.token_urlsafe(32)
+    # Lock account to serialize requests and token consumption.
+    u=s.scalar(select(User).where(User.id==u.id).with_for_update())
+    s.execute(update(AccountToken).where(AccountToken.user_id==u.id,AccountToken.purpose==purpose,AccountToken.used_at.is_(None)).values(used_at=now()))
+    s.add(AccountToken(token_hash=digest(token),user_id=u.id,purpose=purpose,expires=now()+900))
+    s.flush()
+    message=EmailMessage()
+    message['From']=os.environ['SMTP_FROM']
+    message['To']=u.email
+    message['Subject']='SupplyMind account verification' if purpose=='VERIFY_EMAIL' else 'SupplyMind password reset'
+    message.set_content('Your requested SupplyMind account code is:\n\n'+token+'\n\nEnter this code in the account form. It expires in 15 minutes. If you did not request this, ignore this message. Never share the code.')
+    try:
+        with smtplib.SMTP_SSL(os.environ['SMTP_HOST'],int(os.getenv('SMTP_PORT','465')),timeout=8,context=ssl.create_default_context()) as smtp:
+            smtp.login(os.environ['SMTP_USER'],os.environ['SMTP_PASSWORD']);smtp.send_message(message)
+    except (OSError,ValueError,smtplib.SMTPException):
+        log.warning('Account email delivery failed')
+        # Invalidate this token on delivery failure, do not expose the address or secret.
+        s.execute(update(AccountToken).where(AccountToken.token_hash==digest(token)).values(used_at=now()))
+def consume(s,token,purpose):
+    candidate=s.get(AccountToken,digest(token))
+    if not candidate or candidate.purpose!=purpose: error(400,'Invalid or expired code')
+    u=s.scalar(select(User).where(User.id==candidate.user_id).with_for_update())
+    row=s.scalar(select(AccountToken).where(AccountToken.token_hash==digest(token)).with_for_update().execution_options(populate_existing=True))
+    if not row or row.used_at is not None or row.expires<=now() or row.purpose!=purpose: error(400,'Invalid or expired code')
+    row.used_at=now();return u
+@app.post('/api/v1/auth/request-verification')
+def request_verification(u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+    if not configured(): error(503,'Account email delivery is not configured')
+    if u.email_verified_at is None: issue(s,u,'VERIFY_EMAIL')
+    return {'status':'request_processed'}
+@app.post('/api/v1/auth/verify-email')
+def verify_email(data:TokenInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+    owner=consume(s,data.token,'VERIFY_EMAIL')
+    if owner.id!=u.id: error(400,'Invalid or expired code')
+    owner.email_verified_at=now();return {'status':'email_verified'}
+@app.post('/api/v1/auth/request-password-reset')
+def request_reset(data:EmailInput,s=Depends(db,scope="function")):
+    if not configured(): error(503,'Account email delivery is not configured')
+    u=s.scalar(select(User).where(User.email==email(data.email)))
+    if u: issue(s,u,'RESET_PASSWORD')
+    return {'status':'request_processed','message':'If an eligible account exists, a code was requested.'}
+@app.post('/api/v1/auth/reset-password')
+def reset(data:ResetInput,s=Depends(db,scope="function")):
+    u=consume(s,data.token,'RESET_PASSWORD')
+    u.password_hash=PH.hash(data.password)
+    s.execute(delete(LoginSession).where(LoginSession.user_id==u.id))
+    s.execute(update(AccountToken).where(AccountToken.user_id==u.id,AccountToken.used_at.is_(None)).values(used_at=now()))
+    return {'status':'password_reset','message':'Sign in using your new password.'}

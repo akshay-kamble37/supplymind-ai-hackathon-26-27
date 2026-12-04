@@ -23,6 +23,7 @@ class User(ID,Base):
  email:Mapped[str]=mapped_column(String(254),unique=True)
  name:Mapped[str]=mapped_column(String(120))
  password_hash:Mapped[str]=mapped_column(Text)
+ email_verified_at:Mapped[int|None]=mapped_column(nullable=True)
 class Organization(ID,Base):
  __tablename__='organizations'
  name:Mapped[str]=mapped_column(String(120))
@@ -264,3 +265,11 @@ class WorkflowJob(ID,OrgID,Base):
     created_at:Mapped[int]=mapped_column(default=now)
     completed_at:Mapped[int|None]=mapped_column(nullable=True)
     __table_args__=(UniqueConstraint('org_id','order_id','workflow','snapshot_hash'),)
+
+class AccountToken(Base):
+    __tablename__='account_tokens'
+    token_hash:Mapped[str]=mapped_column(String(64),primary_key=True)
+    user_id:Mapped[str]=mapped_column(ForeignKey('users.id'),index=True)
+    purpose:Mapped[str]=mapped_column(String(30))
+    expires:Mapped[int]
+    used_at:Mapped[int|None]=mapped_column(nullable=True)

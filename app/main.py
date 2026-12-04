@@ -120,7 +120,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0010_jobs': error(503,'Database schema upgrade required')
+  if revision!='0011_account_tokens': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
@@ -140,7 +140,7 @@ def logout(request:Request,response:Response,s=Depends(db,scope="function")):
 @app.get('/api/v1/auth/me')
 def me(u=Depends(user,scope="function"),s=Depends(db,scope="function")):
  memberships=s.scalars(select(Membership).where(Membership.user_id==u.id)).all()
- return {'id':u.id,'name':u.name,'email':u.email,'organizations':[{'id':m.org_id,'role':m.role,'name':s.get(Organization,m.org_id).name} for m in memberships]}
+ return {'id':u.id,'name':u.name,'email':u.email,'email_verified':u.email_verified_at is not None,'organizations':[{'id':m.org_id,'role':m.role,'name':s.get(Organization,m.org_id).name} for m in memberships]}
 @app.post('/api/v1/organizations',status_code=201)
 def create_org(data:OrgInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
  if not data.demo: error(422,'Only isolated demonstration organizations are enabled')
@@ -328,3 +328,5 @@ from . import logistics
 from . import action_gateway
 
 from . import workflow_jobs,extended_seed
+
+from . import account_recovery
