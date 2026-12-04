@@ -357,7 +357,10 @@ def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="func
           'active_shipments':count(Shipment,Shipment.status.in_(['PLANNED','IN_TRANSIT','DELAYED'])),
           'available_budget_paise':o.budget_paise-o.committed_paise}
  orders=s.scalars(select(Order).where(Order.org_id==oid,Order.status=='OPEN').order_by(Order.deadline_days,Order.id).limit(5)).all()
- return {'organization':o.name,'demo':o.demo,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise,'metrics':metrics,'orders_to_review':[{'id':row.id,'customer':row.customer,'quantity':row.quantity,'deadline_days':row.deadline_days,'status':row.status} for row in orders],'counts':{k:count(v) for k,v in MODELS.items() if k!='audit'}}
+ # Combine independent count subqueries into one round trip, preserving each count.
+ labels=[(k,v) for k,v in MODELS.items() if k!='audit']
+ totals=s.execute(select(*(select(func.count()).select_from(v).where(v.org_id==oid).scalar_subquery().label(k) for k,v in labels))).one()
+ return {'organization':o.name,'demo':o.demo,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise,'metrics':metrics,'orders_to_review':[{'id':row.id,'customer':row.customer,'quantity':row.quantity,'deadline_days':row.deadline_days,'status':row.status} for row in orders],'counts':dict(zip((k for k,_ in labels),totals))}
 def snapshot(s,oid,order_id):
  o=s.get(Organization,oid); order=owned(s,Order,order_id,oid)
  stocks=[output(x) for x in s.scalars(select(Stock).where(Stock.org_id==oid,Stock.product_id==order.product_id).order_by(Stock.id))]
