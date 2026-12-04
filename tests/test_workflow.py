@@ -392,3 +392,17 @@ def test_network_and_historical_snapshot_scope(setup):
     assert any(n['kind']=='shipment' for n in after['nodes'])
     assert not any(n['kind']=='shipment' for n in get(a,root+'/twin-snapshots/'+old['id'])['graph']['nodes'])
     assert o.get('/api/v1'+root+'/digital-twin').status_code==404
+
+def test_model_followup_and_localized_evidence(setup,monkeypatch):
+    from app import local_model
+    a,f,o,root,order=setup
+    monkeypatch.setenv('ENABLE_LOCAL_MODEL','true')
+    monkeypatch.setattr(local_model,'choose_tools',lambda *args,**kwargs:['detect_stock_shortage'])
+    monkeypatch.setattr(local_model,'follow_up',lambda *args,**kwargs:['check_stock_availability'])
+    r=post(a,root+'/copilot',{'order_id':order,'message':'Analyze stock','workflow':'auto','locale':'mr'})
+    assert r['status']=='COMPLETED' and r['result']['selection_mode']=='local_model'
+    assert r['result']['selected_tools']==['detect_stock_shortage','check_stock_availability']
+    summary=r['result']['localized_summary']
+    assert summary['language']=='mr' and not summary['fallback']
+    assert summary['facts'][0]['values']['shortage']==80
+    assert get(a,root+'/records/purchases')==[]

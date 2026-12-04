@@ -102,6 +102,14 @@ function schemaFields(action,lookup){
   }else throw Error('Unsupported tool field: '+key)
  }return fields
 }
+function analysisEvidence(run){
+ const panel=node('section',undefined,'setup-card'),result=run.result??{};panel.append(node('h2','Analysis '+pretty(run.status.toLowerCase())));
+ if(result.localized_summary){const p=node('p',result.localized_summary.text);p.lang=result.localized_summary.language;panel.append(p);if(result.localized_summary.fallback)panel.append(node('p','Requested language is not yet translated; English summary shown.','note'))}
+ if(result.error)panel.append(node('p',result.error));
+ for(const e of result.events??[]){const section=node('section',undefined,'trace-row');section.append(node('h3',e.agent+' · '+pretty(e.tool)),node('p',Math.round(e.duration_ms)+' ms · Trace '+e.trace_id.slice(0,8),'note'),evidence(e.result));panel.append(section)}
+ for(const d of result.knowledge_evidence??[]){const section=node('section',undefined,'trace-row');section.append(node('h3',d.title+' · evidence '+(d.sequence+1)),node('p',d.content));panel.append(section)}
+ return panel
+}
 function showNetwork(g){
  const panel=node('section',undefined,'setup-card');panel.append(node('h2','Recorded supply network'),node('p',g.nodes.length+' nodes · '+g.edges.length+' recorded relationships','note'));
  const selector=node('select');selector.setAttribute('aria-label','Filter network by node');const all=node('option','All relationships');all.value='';selector.append(all);for(const n of g.nodes){const o=node('option',pretty(n.kind)+' · '+n.label);o.value=n.id;selector.append(o)}panel.append(selector);
@@ -256,7 +264,7 @@ async function render(){
   if(page==='copilot'){
    content.append(node('p','Analyze an order, review evidence and prepare recovery options. Business actions require separate approval.'));
    const locales='en hi mr gu bn ta te kn ml pa ur as or sa kok mni brx doi ks mai ne sat sd'.split(' ');
-   content.append(form([field('order_id','Order','text',{options:opts}),field('workflow','Workflow','text',{options:['auto','recovery','inventory','procurement','logistics','resilience','governance','simulation'].map(v=>({value:v,label:v}))}),field('message','Business context'),field('locale','Requested language (recorded preference)','text',{options:locales.map(l=>({value:l,label:l}))})],'Run AI workflow',async d=>{const r=await api(path('/copilot'),d);content.append(node('pre',JSON.stringify(r.result,null,2)));status.textContent=r.status==='COMPLETED'?'Evidence workflow completed':'Workflow failed; no actions executed';if(r.status==='COMPLETED'&&r.result?.workflow==='recovery'&&['admin','manager','procurement'].includes(org.role))content.append(button('Create recovery proposal for approval',async()=>{const p=await api(path('/agent-runs/'+r.id+'/request-approval'),{});status.textContent='Proposal '+p.status;page='plans';await render();buildNav()}))}));return;
+   content.append(form([field('order_id','Order','text',{options:opts}),field('workflow','Workflow','text',{options:['auto','recovery','inventory','procurement','logistics','resilience','governance','simulation'].map(v=>({value:v,label:v}))}),field('message','Business context'),field('locale','Requested language (recorded preference)','text',{options:locales.map(l=>({value:l,label:l}))})],'Run AI workflow',async d=>{const r=await api(path('/copilot'),d);content.append(analysisEvidence(r));status.textContent=r.status==='COMPLETED'?'Evidence workflow completed':'Workflow failed; no actions executed';if(r.status==='COMPLETED'&&r.result?.workflow==='recovery'&&['admin','manager','procurement'].includes(org.role))content.append(button('Create recovery proposal for approval',async()=>{const p=await api(path('/agent-runs/'+r.id+'/request-approval'),{});status.textContent='Proposal '+p.status;page='plans';await render();buildNav()}))}));return;
   }
   const warehouses=await records('warehouses'),offers=await records('offers'),snapshots=await records('twin_snapshots');
   const view=node('div');content.append(button('Load organization network',async()=>{view.replaceChildren(showNetwork(await api(path('/digital-twin'))))}));

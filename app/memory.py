@@ -4,7 +4,7 @@ from sqlalchemy import select,func,delete
 from pydantic import Field
 from .db import *
 from .main import app,P,db,org_context,lock_org,owned,output,audit,error,Schema
-from .intelligence import CopilotInput,copilot
+from .intelligence import CopilotInput,analyze
 class ConversationInput(Schema):
     title:str=Field(min_length=1,max_length=120)
 def private(s,ctx,id):
@@ -28,8 +28,13 @@ def turn(id:str,data:CopilotInput,ctx=Depends(org_context,scope="function"),s=De
     oid=ctx[1].org_id;lock_org(s,oid);row=private(s,ctx,id)
     sequence=s.scalar(select(func.coalesce(func.max(ConversationTurn.sequence),0)).where(ConversationTurn.org_id==oid,ConversationTurn.conversation_id==id))+1
     if sequence>50:error(409,'Conversation limit reached; start a new conversation')
-    # Store context links, never execute commands based on past conversation text.
-    run=copilot(data,ctx,s)
+    previous=s.scalars(select(ConversationTurn).where(ConversationTurn.org_id==oid,ConversationTurn.conversation_id==id).order_by(ConversationTurn.sequence.desc()).limit(5)).all()
+    history=[]
+    for link in reversed(previous):
+        prior=owned(s,AgentRun,link.run_id,oid)
+        if prior.user_id==ctx[0].id and prior.order_id==data.order_id and prior.status=='COMPLETED':
+            history.append({'request':prior.request[:400],'tools':prior.result.get('selected_tools',[]),'summary':prior.result.get('summary',{})})
+    run=analyze(data,ctx,s,history)
     s.add(ConversationTurn(org_id=oid,conversation_id=id,run_id=run['id'],sequence=sequence));s.flush()
     return {'sequence':sequence,'run':run}
 @app.post(P+'/conversations/{id}/clear')

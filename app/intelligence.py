@@ -53,6 +53,8 @@ def run_graph(selected,snap):
  return graph.compile().invoke({'pending':selected,'events':[],'group':''},config={'recursion_limit':24})['events']
 @app.post(P+'/copilot')
 def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ return analyze(data,ctx,s,[])
+def analyze(data,ctx,s,history):
  if data.locale not in LOCALES: error(422,'Unsupported locale')
  oid=ctx[1].org_id;lock_org(s,oid);owned(s,Order,data.order_id,oid);snap=tool_snapshot(s,oid,data.order_id)
  # Structured workflow selection uses no external provider, and never grants permissions.
@@ -62,15 +64,32 @@ def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depend
  if data.workflow=='auto' and os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true':
   from .local_model import choose_tools
   try:
-   selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()]);selection_mode='local_model'
+   selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()],history);selection_mode='local_model'
   except RuntimeError: selection_mode='keyword_fallback'
  run=AgentRun(org_id=oid,order_id=data.order_id,user_id=ctx[0].id,request=data.message,locale=data.locale,status='FAILED',result={})
  try:
   events=run_graph(selected,snap)
+  if selection_mode=='local_model' and len(selected)<6:
+   from .local_model import follow_up
+   allowed=[{'name':x['name'],'description':x['description']} for x in metadata() if x['name'] not in selected]
+   try:
+    more=follow_up(data.message,allowed,events,history)[:6-len(selected)]
+    events.extend(run_graph(more,snap));selected=selected+more
+   except RuntimeError: selection_mode='local_model_partial'
   from .knowledge import search,SearchInput
+  from .summaries import summary
   evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
+  retrieval_mode='lexical'
+  if os.getenv('ENABLE_LOCAL_MODEL','false').lower()=='true' and os.getenv('LOCAL_EMBEDDING_MODEL') and engine.dialect.name=='postgresql':
+   from fastapi import HTTPException
+   try:
+    evidence=search(SearchInput(query=data.message,hybrid=True),ctx,s);retrieval_mode='hybrid'
+   except HTTPException as exc:
+    if exc.status_code!=503:raise
+    retrieval_mode='lexical_fallback'
+  localized=summary(data.locale,events,evidence['results'])
   run.status='COMPLETED'
-  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':False,'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
+  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':not localized['fallback'],'localized_summary':localized,'retrieval_mode':retrieval_mode,'prior_turns_used':len(history),'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
  except Exception as exc:
   # Never return internal exception text or sensitive data.
   run.result={'error':'Workflow could not complete. No operational action executed.','error_type':type(exc).__name__,'external_commitments':False}
