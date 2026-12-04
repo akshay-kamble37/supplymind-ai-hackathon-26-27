@@ -317,6 +317,9 @@ def plan(data:PlanInput,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']})
  if p.status=='AWAITING_APPROVAL': approval_requested(s,oid,ctx[0].id,p.id,'recovery plan')
  return output(p)
+def plan_inputs_current(s,p):
+ from .integrated_execution import current_hash
+ return p.fingerprint==current_hash(s,p)
 def approval_current(s,oid,approver_id,creator_id):
  if not approver_id or approver_id==creator_id:return False
  return s.scalar(select(Membership.id).where(Membership.org_id==oid,Membership.user_id==approver_id,Membership.role.in_(APPROVE))) is not None
@@ -331,7 +334,7 @@ def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  if p.creator_id==ctx[0].id: error(403,'Separate approver required')
  if p.status!='AWAITING_APPROVAL': error(409,'Plan not awaiting approval')
  if p.expires<=now(): p.status='EXPIRED'
- elif p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)): p.status='STALE'
+ elif not plan_inputs_current(s,p): p.status='STALE'
  else: p.status='APPROVED'; p.approver_id=ctx[0].id
  audit(s,ctx,'plan.approval_result',{'id':p.id,'status':p.status}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); sync_agent_plan(s,p); return output(p)
 @app.post(P+'/plans/{plan_id}/reject')
@@ -343,21 +346,32 @@ def reject(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,sc
 def verify(s,p):
  purchases=list(s.scalars(select(Purchase).where(Purchase.org_id==p.org_id,Purchase.plan_id==p.id))); reservations=list(s.scalars(select(Reservation).where(Reservation.org_id==p.org_id,Reservation.plan_id==p.id))); shipment=s.scalar(select(Shipment).where(Shipment.org_id==p.org_id,Shipment.plan_id==p.id))
  expected_p=sorted((x['offer_id'],x['quantity'],x['cost_paise']) for x in p.proposal['purchases']); actual_p=sorted((x.offer_id,x.quantity,x.cost_paise) for x in purchases); expected_r=sorted((x['stock_id'],x['quantity']) for x in p.proposal['allocations']); actual_r=sorted((x.stock_id,x.quantity) for x in reservations)
- return {'verified':expected_p==actual_p and expected_r==actual_r and shipment is not None and shipment.quantity==p.proposal['demand'] and shipment.order_id==p.order_id,'purchase_ids':[x.id for x in purchases],'reservation_ids':[x.id for x in reservations],'shipment_id':shipment.id if shipment else None,'external_commitments':False}
+ schedule_ok,schedule_id=True,None
+ if p.proposal.get('planning_mode')=='integrated':
+  from .integrated_execution import verify_schedule
+  schedule_ok,schedule_id=verify_schedule(s,p,shipment)
+ return {'schedule_id':schedule_id,'verified':schedule_ok and expected_p==actual_p and expected_r==actual_r and shipment is not None and shipment.quantity==p.proposal['demand'] and shipment.order_id==p.order_id,'purchase_ids':[x.id for x in purchases],'reservation_ids':[x.id for x in reservations],'shipment_id':shipment.id if shipment else None,'external_commitments':False}
 @app.post(P+'/plans/{plan_id}/execute')
 def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,PLAN); oid=ctx[1].org_id; o=lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
  if not o.demo: error(403,'Demonstration organizations only')
  if p.status=='VERIFIED': return {'plan':output(p),'verification':verify(s,p),'replayed':True}
  if p.status!='APPROVED': error(409,'Approved plan required')
- if p.expires<=now() or not approval_current(s,oid,p.approver_id,p.creator_id) or p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)):
+ if p.expires<=now() or not approval_current(s,oid,p.approver_id,p.creator_id) or not plan_inputs_current(s,p):
   p.status='EXPIRED' if p.expires<=now() else 'STALE'; audit(s,ctx,'plan.invalidated',{'id':p.id,'status':p.status}); sync_agent_plan(s,p); return {'plan':output(p),'verification':None}
  result=p.proposal
+ integrated=result.get('planning_mode')=='integrated'
+ if integrated:
+  from .integrated_execution import inputs,validate
+  validate(result,inputs(s,oid,p.order_id,result['carrier_id']),result['minimum_order_units'])
  for a in result['allocations']:
   stock=owned(s,Stock,a['stock_id'],oid); stock.reserved+=a['quantity']; s.add(Reservation(org_id=oid,plan_id=p.id,stock_id=stock.id,quantity=a['quantity']))
  for a in result['purchases']:
   offer=owned(s,Offer,a['offer_id'],oid); offer.capacity-=a['quantity']; s.add(Purchase(org_id=oid,plan_id=p.id,offer_id=offer.id,quantity=a['quantity'],cost_paise=a['cost_paise']))
- o.committed_paise+=result['procurement_cost_paise']; order=owned(s,Order,p.order_id,oid); order.status='RECOVERY_PLANNED'; s.add(Shipment(org_id=oid,plan_id=p.id,order_id=order.id,quantity=order.quantity))
+ o.committed_paise+=result['total_cost_paise'] if integrated else result['procurement_cost_paise']; order=owned(s,Order,p.order_id,oid); order.status='RECOVERY_PLANNED'; shipment=Shipment(org_id=oid,plan_id=p.id,order_id=order.id,quantity=order.quantity);s.add(shipment);s.flush()
+ if integrated:
+  from .integrated_execution import schedule
+  schedule(s,p,shipment)
  for d in rows(s,Disruption,oid):
   if d.order_id==order.id: d.status='RECOVERY_PLANNED'
  s.flush(); evidence=verify(s,p)

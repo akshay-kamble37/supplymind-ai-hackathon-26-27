@@ -20,6 +20,7 @@ def schedule_preview(s,oid,action):
     provider=owned(s,TransportProvider,action['provider_id'],oid)
     order=owned(s,Order,shipment.order_id,oid)
     plan=owned(s,Plan,shipment.plan_id,oid)
+    if plan.proposal.get('planning_mode')=='integrated':error(409,'Integrated carrier commitment requires a separately governed compensation before rescheduling')
     if shipment.status not in ('PLANNED','DELAYED') or plan.status!='VERIFIED': error(409,'Shipment is not eligible for scheduling')
     if provider.capacity<shipment.quantity: error(409,'Carrier capacity insufficient')
     if action['ready_days']<plan.proposal.get('estimated_ready_days',0): error(409,'Stock will not be ready by requested time')

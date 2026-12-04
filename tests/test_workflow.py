@@ -364,3 +364,19 @@ def test_operational_csv_export(setup):
     assert result.status_code==200 and 'text/csv' in result.headers['content-type']
     assert 'Category,Metric,Value,Unit' in result.text and 'budget,budget,3000000.00,INR' in result.text
     assert o.get('/api/v1'+root+'/reports/summary.csv').status_code==404
+
+def test_integrated_plan_approved_execution(setup):
+    a,f,o,root,order=setup
+    post(a,root+'/transport-providers',{'name':'Test integrated carrier','capacity':200,'cost_paise':10000,'lead_days':1},201)
+    args={'order_id':order,'objective':'cost'}
+    candidate=post(a,root+'/integrated-planning',args)['candidates'][0]
+    p=post(a,root+'/integrated-plans',{**args,'carrier_id':candidate['carrier_id'],'expected_candidate':candidate})
+    path=root+'/plans/'+p['id']
+    post(a,path+'/execute',expected=409);post(a,path+'/approve',expected=403)
+    assert post(f,path+'/approve')['status']=='APPROVED'
+    result=post(a,path+'/execute')
+    assert result['verification']['verified'] and result['verification']['schedule_id']
+    assert post(a,path+'/execute')['replayed']
+    assert get(a,root+'/dashboard')['committed_paise']==268010000
+    assert len(get(a,root+'/records/shipment_schedules'))==1
+    assert get(a,path+'/verify')['verified']

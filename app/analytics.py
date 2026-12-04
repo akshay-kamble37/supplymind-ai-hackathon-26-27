@@ -104,3 +104,26 @@ def integrated_planning(data:IntegratedInput,ctx=Depends(org_context,scope="func
     result=candidates(snap,data.minimum_order_units,data.objective)
     audit(s,ctx,'integrated_planning.calculated',{'order_id':data.order_id,'objective':data.objective,'status':result['status'],'candidate_count':len(result['candidates'])})
     return result
+
+class IntegratedProposalInput(IntegratedInput):
+    carrier_id:str
+    expected_candidate:dict
+
+@app.post(P+'/integrated-plans')
+def integrated_proposal(data:IntegratedProposalInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    from .main import tool_snapshot
+    from .integrated_solver import candidates
+    from .integrated_execution import inputs,validate
+    from .notification_service import approval_requested
+    guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid)
+    if not org.demo:error(403,'Internal planning only')
+    snap=tool_snapshot(s,oid,data.order_id)
+    if snap['order']['status']!='OPEN':error(409,'Order already planned')
+    if s.scalar(select(ManualReservation.id).where(ManualReservation.org_id==oid,ManualReservation.order_id==data.order_id,ManualReservation.status=='ACTIVE').limit(1)):error(409,'Release manual reservations before integrated planning')
+    if not set(data.minimum_order_units).issubset({x['id'] for x in snap['offers']}):error(422,'Minimum quantity outside selected order')
+    candidate=next((x for x in candidates(snap,data.minimum_order_units,data.objective)['candidates'] if x['carrier_id']==data.carrier_id),None)
+    if not candidate or candidate!=data.expected_candidate:error(409,'Candidate changed; compare current alternatives again')
+    source=inputs(s,oid,data.order_id,data.carrier_id);proposal=validate(candidate,source,data.minimum_order_units)
+    p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL',fingerprint=fingerprint(source),proposal=proposal,expires=now()+3600)
+    s.add(p);s.flush();audit(s,ctx,'plan.integrated_generated',{'id':p.id,'total_cost_paise':proposal['total_cost_paise']});approval_requested(s,oid,ctx[0].id,p.id,'integrated recovery plan')
+    return output(p)
