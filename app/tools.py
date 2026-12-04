@@ -55,3 +55,63 @@ REGISTRY.update({
  'compare_simulation_results':('Simulation','Retrieve saved scenario results',scenarios),
  'validate_business_policy':('Governance','Check demo-only policy and approval requirement',policies),
 })
+
+def root_cause(s):
+    missing=shortage(s)['shortage']
+    blockers=[{'offer_id':o['id'],'supplier':o['supplier'],'reason':'inactive' if not o['active'] else 'lead_time_exceeds_deadline'} for o in s['offers'] if not o['active'] or o['lead_days']>s['order']['deadline_days']]
+    return {'observed_shortage':missing,'excluded_offers':blockers,'eligible_capacity':capacity(s)['eligible_capacity'],'scope':'observed constraints, not causal inference'}
+def warehouse_selection(s):
+    r=optimize(s)
+    return {'allocations':r['allocations'],'solver_status':r['solver_status'],'scope':'zero-incremental-cost stock allocation, no distance or handling constraint'}
+def transport_cost(s):
+    options=carriers(s)['options']
+    return {'cost_options':[{'provider_id':o['id'],'name':o['name'],'cost_paise':o['cost_paise'],'lead_days':o['lead_days']} for o in options],'scope':'configured flat quote per shipment; excludes procurement'}
+def risk(s):
+    deadline=s['order']['deadline_days']
+    return {'supplier_constraints':[{'supplier':o['supplier'],'offer_id':o['id'],'deadline_slack_days':deadline-o['lead_days'],'capacity':o['capacity'],'active':o['active'],'eligible':o['active'] and o['lead_days']<=deadline} for o in s['offers']],'scope':'current operational risk indicators, not historical supplier performance'}
+def failure(s):
+    from copy import deepcopy
+    cases=[]
+    for offer in s['offers']:
+        if not offer['active']: continue
+        alt=deepcopy(s)
+        for x in alt['offers']:
+            if x['supplier_id']==offer['supplier_id']: x['active']=False
+        r=optimize(alt)
+        cases.append({'supplier':offer['supplier'],'offer_id':offer['id'],'solver_status':r['solver_status'],'unmet':r['unmet'],'cost_paise':r['procurement_cost_paise']})
+    return {'baseline':optimize(s),'cases':cases,'scope':'isolated single supplier unavailability scenarios'}
+def surge(s):
+    from copy import deepcopy
+    alt=deepcopy(s)
+    demand=s['order']['quantity']
+    alt['order']['quantity']=min(10**7,(demand*125+99)//100)
+    return {'baseline':optimize(s),'scenario':optimize(alt),'scenario_demand':alt['order']['quantity'],'assumption':'25 percent demand increase rounded up, capped at supported demand'}
+def performance(s):
+    results=[]
+    for x in s.get('simulations',[]):
+        for name in ('baseline','scenario'):
+            r=x['result'].get(name,{})
+            if 'fulfilled_by_deadline' not in r: continue
+            total=r['fulfilled_by_deadline']+r['unfulfilled_by_deadline']
+            results.append({'simulation_id':x['id'],'scenario':name,'fill_rate':r['fulfilled_by_deadline']/total if total else None,'unfulfilled':r['unfulfilled_by_deadline'],'procurement_cost_paise':r['procurement_cost_paise']})
+    return {'metrics':results}
+def rank(s):
+    from copy import deepcopy
+    candidates=[{'scenario':'all eligible offers','proposal':optimize(s)}]
+    for offer in s['offers']:
+        alt=deepcopy(s)
+        for o in alt['offers']:
+            if o['id']==offer['id']: o['active']=False
+        candidates.append({'scenario':'exclude offer '+offer['id'],'proposal':optimize(alt)})
+    feasible=[c for c in candidates if c['proposal']['solver_status']=='OPTIMAL']
+    feasible.sort(key=lambda c:(c['proposal']['procurement_cost_paise'],c['proposal']['estimated_ready_days'],c['scenario']))
+    return {'ranked_candidates':feasible,'infeasible_count':len(candidates)-len(feasible),'objective':'procurement cost then configured arrival days'}
+REGISTRY.update({
+ 'analyze_root_cause':('Disruption','Identify observed shortage and offer exclusion evidence',root_cause),
+ 'optimize_warehouse_selection':('Optimization','Select stock allocations under current simplified constraints',warehouse_selection),
+ 'calculate_transportation_cost':('Finance','Compare stored transport cost quotes',transport_cost),
+ 'simulate_supplier_failure':('Simulation','Recalculate recovery for each recorded supplier outage',failure),
+ 'simulate_demand_surge':('Simulation','Recalculate recovery for a defined demand surge',surge),
+ 'calculate_performance_metrics':('Simulation','Calculate fill rates from persisted simulations',performance),
+ 'rank_recovery_plans':('Optimization','Rank feasible offer-exclusion candidates',rank),
+})

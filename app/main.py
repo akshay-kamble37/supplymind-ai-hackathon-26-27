@@ -264,6 +264,7 @@ def verify(s,p):
 @app.post(P+'/plans/{plan_id}/execute')
 def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,PLAN); oid=ctx[1].org_id; o=lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
+ if not o.demo: error(403,'Demonstration organizations only')
  if p.status=='VERIFIED': return {'plan':output(p),'verification':verify(s,p),'replayed':True}
  if p.status!='APPROVED': error(409,'Approved plan required')
  if p.expires<=now() or p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)):

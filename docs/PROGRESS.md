@@ -75,3 +75,6 @@ Added operational records, transfer and receipt approvals, internal procurement 
 
 ## Implementation-first optimization and knowledge
 Added an opt-in OR-Tools CP-SAT solver for the existing single-SKU contract; linear solver remains default. Added tenant-scoped text knowledge ingestion, duplicate detection, lexical search and optional Gemini embeddings with PostgreSQL pgvector distance retrieval. Text-only ingestion and unindexed vector search are current limits; no agent-grounded RAG or document lifecycle completion claimed. Migration 0006 is additive. Final tests and live provider configuration remain outstanding.
+
+## Credential-independent workflow batch
+28 read-only registered tools (7 added: root cause, warehouse allocation, transport costs, supplier outage, demand surge, scenario metrics, candidate ranking). Seven explicit deterministic LangGraph templates; user context recorded but not interpreted by a model. Recovery runs can create one approval proposal after fresh snapshot and creator/role checks; all existing approval and execution safeguards remain. External model call removed from copilot route, no paid calls. Source implementation only; comprehensive tests deferred. No claim of all 50 tools or fully autonomous LLM operation.
