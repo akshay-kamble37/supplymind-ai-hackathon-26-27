@@ -120,3 +120,27 @@ def test_login_throttle_persists_and_ignores_forwarded_header():
         assert int(response.headers['retry-after'])>0
     with TestClient(app,client=('198.51.100.78', 50102)) as c:
         post(c,'/auth/login',{'email':'missing@example.test','password':'invalid'},401)
+
+def test_customer_management_and_tenant_reference(setup):
+    a,f,o,root,order=setup
+    product=get(a,root+'/records/products')[0]
+    c=post(a,root+'/customers',{'name':'Fictional buyer','code':' cust-2 '},201)
+    assert c['code']=='CUST-2'
+    post(a,root+'/customers',{'name':'Duplicate','code':'CUST-2'},409)
+    post(f,root+'/customers',{'name':'Blocked','code':'X'},403)
+    created=post(a,root+'/orders',{'customer_id':c['id'],'product_id':product['id'],'quantity':5,'deadline_days':2})
+    assert created['customer']=='Fictional buyer' and created['customer_id']==c['id']
+    post(a,root+'/customers/'+c['id'],{'name':'Renamed buyer','code':'CUST-2','active':False})
+    post(a,root+'/orders',{'customer_id':c['id'],'product_id':product['id'],'quantity':5,'deadline_days':2},409)
+    other=post(o,'/organizations',{'name':'Other buyer org','budget_paise':0},201)
+    other_root='/organizations/'+other['id']
+    foreign_product=post(o,other_root+'/products',{'name':'Other product','sku':'OTHER'})
+    post(o,other_root+'/orders',{'customer_id':c['id'],'product_id':foreign_product['id'],'quantity':5,'deadline_days':2},404)
+    assert get(o,other_root+'/records/customers')==[]
+    from sqlalchemy.exc import IntegrityError
+    from app.db import Order
+    with Session() as s:
+        s.add(Order(org_id=other['id'],customer='Cross-tenant',customer_id=c['id'],product_id=foreign_product['id'],quantity=1,deadline_days=1))
+        with pytest.raises(IntegrityError):
+            s.flush()
+        s.rollback()

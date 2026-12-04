@@ -1,6 +1,6 @@
 import os, uuid
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, event, String, Integer, BigInteger, ForeignKey, UniqueConstraint, CheckConstraint, JSON, Text
+from sqlalchemy import create_engine, event, String, Integer, BigInteger, ForeignKey, UniqueConstraint, CheckConstraint, JSON, Text, ForeignKeyConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 URL=os.getenv('DATABASE_URL','sqlite:///./supplymind.db')
 if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)
@@ -74,14 +74,21 @@ class Offer(ID,OrgID,Base):
  capacity:Mapped[int]
  lead_days:Mapped[int]
  __table_args__=(UniqueConstraint('org_id','supplier_id','product_id'),CheckConstraint('price_paise > 0 AND capacity >= 0 AND lead_days >= 0'))
+class Customer(ID,OrgID,Base):
+ __tablename__='customers'
+ name:Mapped[str]=mapped_column(String(120))
+ code:Mapped[str]=mapped_column(String(60))
+ active:Mapped[bool]=mapped_column(default=True)
+ __table_args__=(UniqueConstraint('org_id','code'),UniqueConstraint('org_id','id'))
 class Order(ID,OrgID,Base):
  __tablename__='orders'
  customer:Mapped[str]=mapped_column(String(120))
+ customer_id:Mapped[str|None]=mapped_column(String(36),nullable=True,index=True)
  product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
  quantity:Mapped[int]
  deadline_days:Mapped[int]
  status:Mapped[str]=mapped_column(String(40),default='OPEN')
- __table_args__=(CheckConstraint('quantity > 0 AND deadline_days > 0'),)
+ __table_args__=(CheckConstraint('quantity > 0 AND deadline_days > 0'),ForeignKeyConstraint(['org_id','customer_id'],['customers.org_id','customers.id'],name='fk_orders_customer_tenant'))
 class Disruption(ID,OrgID,Base):
  __tablename__='disruptions'
  order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))

@@ -18,15 +18,16 @@ PH=PasswordHasher(); DUMMY=PH.hash('not-a-real-password'); COOKIE='supplymind_se
 ROLES={'admin','manager','procurement','warehouse','logistics','finance','auditor'}
 WRITE={'admin','manager','procurement','warehouse','logistics'}; APPROVE={'admin','finance'}; PLAN={'admin','manager','procurement'}
 PROD=os.getenv('APP_ENV')=='production'
+HOSTED=os.getenv('RENDER','').lower()=='true' or os.getenv('APP_ENV')=='hosted_demo'
 if PROD: raise RuntimeError('Pilot release: production disabled until identity verification, rate limiting, PostgreSQL tests and security review are complete')
 @asynccontextmanager
 async def lifespan(app):
- if not PROD: Base.metadata.create_all(engine)
+ if not HOSTED and not PROD: Base.metadata.create_all(engine)
  yield
 app=FastAPI(title='SupplyMind AI — local pilot',version='0.1.0',lifespan=lifespan)
 STATIC=Path(__file__).parent/'static'
 app.mount('/static',StaticFiles(directory=STATIC),name='static')
-@app.get('/',include_in_schema=False)
+@app.api_route('/',methods=['GET','HEAD'],include_in_schema=False)
 def home(): return FileResponse(STATIC/'index.html')
 def error(code,msg): raise HTTPException(code,msg)
 @app.middleware('http')
@@ -65,7 +66,7 @@ def email(value):
  return value
 def login_cookie(s,u,response):
  token=secrets.token_urlsafe(32); s.add(LoginSession(token_hash=digest(token),user_id=u.id,expires=now()+TTL)); s.flush()
- response.set_cookie(COOKIE,token,max_age=TTL,httponly=True,secure=PROD,samesite='strict',path='/')
+ response.set_cookie(COOKIE,token,max_age=TTL,httponly=True,secure=(PROD or HOSTED),samesite='strict',path='/')
 def user(request:Request,s=Depends(db,scope="function")):
  token=request.cookies.get(COOKIE,''); sess=s.get(LoginSession,digest(token))
  if not sess or sess.expires<=now(): error(401,'Sign in required')
@@ -101,13 +102,25 @@ class ProductInput(Schema): name:str=Field(min_length=1,max_length=120); sku:str
 class NameInput(Schema): name:str=Field(min_length=1,max_length=120)
 class StockInput(Schema): product_id:str; warehouse_id:str; quantity:int=Field(ge=0,le=10**7)
 class OfferInput(Schema): supplier_id:str; product_id:str; price_paise:int=Field(gt=0,le=10**10); capacity:int=Field(ge=0,le=10**7); lead_days:int=Field(ge=0,le=3650)
-class OrderInput(Schema): customer:str=Field(min_length=1,max_length=120); product_id:str; quantity:int=Field(gt=0,le=10**7); deadline_days:int=Field(gt=0,le=3650)
+class CustomerInput(Schema):
+ name:str=Field(min_length=1,max_length=120); code:str=Field(min_length=1,max_length=60)
+class CustomerUpdate(CustomerInput):
+ active:bool=True
+class OrderInput(Schema):
+ customer:str|None=Field(default=None,min_length=1,max_length=120); customer_id:str|None=None
+ product_id:str; quantity:int=Field(gt=0,le=10**7); deadline_days:int=Field(gt=0,le=3650)
 class PlanInput(Schema): order_id:str
 class ScenarioInput(Schema): order_id:str; quantity:int|None=Field(default=None,gt=0,le=10**7); deadline_days:int|None=Field(default=None,gt=0,le=3650); budget_paise:int|None=Field(default=None,ge=0,le=10**14)
 @app.get('/api/v1/health/live')
 def live(): return {'status':'ok','version':'0.1.0'}
 @app.get('/api/v1/health/ready')
-def ready(s=Depends(db,scope="function")): s.execute(text('SELECT 1')); return {'status':'ready','database':'sqlite' if URL.startswith('sqlite') else 'postgresql'}
+def ready(s=Depends(db,scope="function")):
+ s.execute(text('SELECT 1'))
+ if HOSTED:
+  if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
+  revision=s.scalar(text('SELECT version_num FROM alembic_version'))
+  if revision!='0004_customers': error(503,'Database schema upgrade required')
+ return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
  u=User(email=email(data.email),name=data.name,password_hash=PH.hash(data.password)); s.add(u); s.flush(); login_cookie(s,u,response); return {'id':u.id,'name':u.name,'email':u.email}
@@ -122,7 +135,7 @@ def login(data:Login,response:Response,s=Depends(db,scope="function")):
 def logout(request:Request,response:Response,s=Depends(db,scope="function")):
  sess=s.get(LoginSession,digest(request.cookies.get(COOKIE,'')))
  if sess: s.delete(sess)
- response.delete_cookie(COOKIE,path='/'); return {'status':'signed_out'}
+ response.delete_cookie(COOKIE,path='/',secure=(PROD or HOSTED),httponly=True,samesite='strict'); return {'status':'signed_out'}
 @app.get('/api/v1/auth/me')
 def me(u=Depends(user,scope="function"),s=Depends(db,scope="function")):
  memberships=s.scalars(select(Membership).where(Membership.user_id==u.id)).all()
@@ -166,9 +179,30 @@ def offer(data:OfferInput,ctx=Depends(org_context,scope="function"),s=Depends(db
   for k,v in data.model_dump().items(): setattr(existing,k,v)
   audit(s,ctx,'offer.updated',{'id':existing.id}); return output(existing)
  return create(s,ctx,Offer,data.model_dump(),'offer.created')
+@app.post(P+'/customers',status_code=201)
+def customer_create(data:CustomerInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN)
+ values=data.model_dump(); values['code']=values['code'].strip().upper(); values['name']=values['name'].strip()
+ if not values['code'] or not values['name']: error(422,'Name and code are required')
+ return create(s,ctx,Customer,values,'customer.created')
+@app.post(P+'/customers/{customer_id}')
+def customer_update(customer_id:str,data:CustomerUpdate,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); c=owned(s,Customer,customer_id,oid)
+ code=data.code.strip().upper(); name=data.name.strip()
+ if not code or not name: error(422,'Name and code are required')
+ c.name=name; c.code=code; c.active=data.active; s.flush()
+ audit(s,ctx,'customer.updated',{'id':c.id,'active':c.active}); return output(c)
 @app.post(P+'/orders')
 def order(data:OrderInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
- guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); owned(s,Product,data.product_id,oid); return create(s,ctx,Order,data.model_dump(),'order.created')
+ guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); owned(s,Product,data.product_id,oid)
+ values=data.model_dump()
+ if data.customer_id:
+  c=owned(s,Customer,data.customer_id,oid)
+  if not c.active: error(409,'Customer is inactive')
+  values['customer']=c.name
+ elif not data.customer or not data.customer.strip(): error(422,'Select a customer or supply a customer name')
+ else: values['customer']=data.customer.strip()
+ return create(s,ctx,Order,values,'order.created')
 @app.post(P+'/demo-seed')
 def seed(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,{'admin'}); oid=ctx[1].org_id; o=lock_org(s,oid)
@@ -176,8 +210,9 @@ def seed(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function"
  p=Product(org_id=oid,name='Laptop',sku='LAP-001'); w=Warehouse(org_id=oid,name='Pune warehouse'); s.add_all([p,w]); s.flush(); s.add(Stock(org_id=oid,product_id=p.id,warehouse_id=w.id,quantity=120))
  for name,price,lead in [('Supplier A',3200000,5),('Supplier B',3350000,2),('Supplier C',3100000,7)]:
   sup=Supplier(org_id=oid,name=name); s.add(sup); s.flush(); s.add(Offer(org_id=oid,supplier_id=sup.id,product_id=p.id,price_paise=price,capacity=100,lead_days=lead))
- order=Order(org_id=oid,customer='Fictional electronics retailer',product_id=p.id,quantity=200,deadline_days=3); s.add(order); s.flush(); s.add(Disruption(org_id=oid,order_id=order.id,kind='SUPPLIER_DELAY')); audit(s,ctx,'demo.seeded',{'order_id':order.id}); return {'order_id':order.id}
-MODELS={'products':Product,'warehouses':Warehouse,'inventory':Stock,'suppliers':Supplier,'offers':Offer,'orders':Order,'disruptions':Disruption,'plans':Plan,'purchases':Purchase,'reservations':Reservation,'shipments':Shipment,'audit':Audit}
+ c=Customer(org_id=oid,name='Fictional electronics retailer',code='DEMO-001'); s.add(c); s.flush()
+ order=Order(org_id=oid,customer=c.name,customer_id=c.id,product_id=p.id,quantity=200,deadline_days=3); s.add(order); s.flush(); s.add(Disruption(org_id=oid,order_id=order.id,kind='SUPPLIER_DELAY')); audit(s,ctx,'demo.seeded',{'order_id':order.id}); return {'order_id':order.id}
+MODELS={'products':Product,'warehouses':Warehouse,'inventory':Stock,'suppliers':Supplier,'offers':Offer,'customers':Customer,'orders':Order,'disruptions':Disruption,'plans':Plan,'purchases':Purchase,'reservations':Reservation,'shipments':Shipment,'audit':Audit}
 @app.get(P+'/records/{kind}')
 def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if kind not in MODELS: error(404,'Unknown record type')
