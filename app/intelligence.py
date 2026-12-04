@@ -32,6 +32,25 @@ def select_workflow(message):
     scores={k:sum(term in text for term in words) for k,words in terms.items()}
     best=max(scores,key=scores.get)
     return best if scores[best] else 'recovery'
+def evidence_followups(events,selected,limit=3):
+    """Bounded read-only delegation from observed tool results, without inference credentials."""
+    chosen=set(selected); decisions=[]
+    def add(name,event,reason):
+        if name not in chosen and len(decisions)<limit:
+            chosen.add(name);decisions.append({'tool':name,'source_trace_id':event['trace_id'],'reason':reason})
+    for event in events:
+        value=event['result'];tool=event['tool']
+        if tool=='detect_stock_shortage' and value['shortage']>0:
+            add('calculate_disruption_impact',event,'Recorded shortage requires cost exposure analysis')
+            add('evaluate_supplier_risk',event,'Recorded shortage requires supplier risk evidence')
+        if tool=='check_supplier_capacity' and value['excluded_offers']:
+            add('evaluate_supplier_risk',event,'Excluded offers require supplier evidence')
+        if tool in ('optimize_procurement','validate_constraints') and value['solver_status']!='OPTIMAL':
+            add('calculate_disruption_impact',event,'Unresolved procurement candidate requires impact analysis')
+        if tool=='compare_transport_options' and not value['options']:
+            add('calculate_disruption_impact',event,'No capacity-qualified carrier; review order exposure')
+    return decisions
+
 class State(TypedDict):
  pending:list[str]
  events:list[dict]
@@ -94,6 +113,11 @@ def analyze(data,ctx,s,history):
     more=follow_up(data.message,allowed,events,history)[:6-len(selected)]
     events.extend(run_graph(more,snap));selected=selected+more
    except RuntimeError: selection_mode='local_model_partial'
+  delegation=[]
+  if data.workflow=='auto' and selection_mode in ('keyword_router','keyword_fallback'):
+   delegation=evidence_followups(events,selected)
+   more=[d['tool'] for d in delegation]
+   if more:events.extend(run_graph(more,snap));selected=selected+more
   from .knowledge import search,SearchInput
   from .summaries import summary
   evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
@@ -107,7 +131,7 @@ def analyze(data,ctx,s,history):
     retrieval_mode='lexical_fallback'
   localized=summary(data.locale,events,evidence['results'])
   run.status='COMPLETED'
-  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':not localized['fallback'],'localized_summary':localized,'retrieval_mode':retrieval_mode,'prior_turns_used':len(history),'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
+  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'delegation_decisions':delegation,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':not localized['fallback'],'localized_summary':localized,'retrieval_mode':retrieval_mode,'prior_turns_used':len(history),'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
  except Exception as exc:
   # Never return internal exception text or sensitive data.
   run.result={'error':'Workflow could not complete. No operational action executed.','error_type':type(exc).__name__,'external_commitments':False}
