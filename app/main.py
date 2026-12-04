@@ -89,10 +89,7 @@ async def security(request,call_next):
    except SQLAlchemyError:
     return JSONResponse({'detail':'Business service temporarily unavailable'},503,headers={'Cache-Control':'no-store'})
    if not allowed:return JSONResponse({'detail':'Request limit reached; retry later'},429,headers={'Retry-After':str(retry),'Cache-Control':'no-store'})
- started=time.monotonic(); correlation=uid()
  response=await call_next(request)
- response.headers['X-Request-ID']=correlation
- log.info('request_id=%s method=%s status=%s duration_ms=%s',correlation,request.method,response.status_code,round((time.monotonic()-started)*1000,2))
  response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
  if HOSTED: response.headers['Strict-Transport-Security']='max-age=31536000'
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
@@ -102,10 +99,30 @@ async def security(request,call_next):
 # Bound request bytes before JSON parsing, including chunked bodies.
 from .request_bounds import RequestBounds
 app.add_middleware(RequestBounds)
+# Correlate all API responses, including rate-limit and request-bound failures.
+@app.middleware('http')
+async def observe_request(request,call_next):
+ correlation=uid()
+ request.state.request_id=correlation
+ started=time.monotonic()
+ try:
+  response=await call_next(request)
+ except Exception as exc:
+  log.error('request_failure request_id=%s error_type=%s',correlation,type(exc).__name__)
+  response=JSONResponse({'detail':'Internal service error','code':'INTERNAL_ERROR','request_id':correlation},500)
+ response.headers['X-Request-ID']=correlation
+ if response.status_code>=400: response.headers['Cache-Control']='no-store'
+ log.info('request_id=%s method=%s status=%s duration_ms=%s',correlation,request.method,response.status_code,round((time.monotonic()-started)*1000,2))
+ return response
+
 @app.exception_handler(IntegrityError)
-async def conflict(request,exc): return JSONResponse({'detail':'Conflicting or invalid record'},409)
+async def conflict(request,exc):
+ return JSONResponse({'detail':'Conflicting or invalid record','code':'RECORD_CONFLICT','request_id':getattr(request.state,'request_id',None)},409)
 @app.exception_handler(SQLAlchemyError)
-async def db_error(request,exc): return JSONResponse({'detail':'Database operation unavailable'},503)
+async def db_error(request,exc):
+ correlation=getattr(request.state,'request_id',None)
+ log.warning('database_failure request_id=%s error_type=%s',correlation,type(exc).__name__)
+ return JSONResponse({'detail':'Database operation unavailable','code':'DATABASE_UNAVAILABLE','request_id':correlation},503)
 def db(request:Request):
  with Session() as s:
   try:
