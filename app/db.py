@@ -1,0 +1,123 @@
+import os, uuid
+from datetime import datetime, timezone
+from sqlalchemy import create_engine, event, String, Integer, BigInteger, ForeignKey, UniqueConstraint, CheckConstraint, JSON, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+URL=os.getenv('DATABASE_URL','sqlite:///./supplymind.db')
+if URL.startswith('postgresql://'): URL=URL.replace('postgresql://','postgresql+psycopg://',1)
+engine=create_engine(URL, pool_pre_ping=True, connect_args={'check_same_thread':False} if URL.startswith('sqlite') else {})
+if URL.startswith('sqlite'):
+ @event.listens_for(engine,'connect')
+ def fk(conn,_):
+  conn.execute('PRAGMA foreign_keys=ON')
+  conn.execute('PRAGMA busy_timeout=10000')
+Session=sessionmaker(engine,expire_on_commit=False)
+def uid(): return str(uuid.uuid4())
+def now(): return int(datetime.now(timezone.utc).timestamp())
+class Base(DeclarativeBase): pass
+class ID:
+ id:Mapped[str]=mapped_column(String(36),primary_key=True,default=uid)
+class OrgID:
+ org_id:Mapped[str]=mapped_column(ForeignKey('organizations.id'),index=True)
+class User(ID,Base):
+ __tablename__='users'
+ email:Mapped[str]=mapped_column(String(254),unique=True)
+ name:Mapped[str]=mapped_column(String(120))
+ password_hash:Mapped[str]=mapped_column(Text)
+class Organization(ID,Base):
+ __tablename__='organizations'
+ name:Mapped[str]=mapped_column(String(120))
+ budget_paise:Mapped[int]=mapped_column(BigInteger,default=0)
+ committed_paise:Mapped[int]=mapped_column(BigInteger,default=0)
+ demo:Mapped[bool]=mapped_column(default=False)
+ __table_args__=(CheckConstraint('budget_paise >= 0 AND committed_paise >= 0 AND committed_paise <= budget_paise'),)
+class Membership(ID,OrgID,Base):
+ __tablename__='memberships'
+ user_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+ role:Mapped[str]=mapped_column(String(30))
+ __table_args__=(UniqueConstraint('org_id','user_id'),)
+class LoginSession(Base):
+ __tablename__='sessions'
+ token_hash:Mapped[str]=mapped_column(String(64),primary_key=True)
+ user_id:Mapped[str]=mapped_column(ForeignKey('users.id'),index=True)
+ expires:Mapped[int]
+class Invitation(ID,OrgID,Base):
+ __tablename__='invitations'
+ email:Mapped[str]=mapped_column(String(254))
+ token_hash:Mapped[str]=mapped_column(String(64),unique=True)
+ role:Mapped[str]=mapped_column(String(30))
+ expires:Mapped[int]
+ used:Mapped[bool]=mapped_column(default=False)
+class Product(ID,OrgID,Base):
+ __tablename__='products'
+ sku:Mapped[str]=mapped_column(String(60))
+ name:Mapped[str]=mapped_column(String(120))
+ __table_args__=(UniqueConstraint('org_id','sku'),)
+class Warehouse(ID,OrgID,Base):
+ __tablename__='warehouses'
+ name:Mapped[str]=mapped_column(String(120))
+class Stock(ID,OrgID,Base):
+ __tablename__='inventory'
+ product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
+ warehouse_id:Mapped[str]=mapped_column(ForeignKey('warehouses.id'))
+ quantity:Mapped[int]
+ reserved:Mapped[int]=mapped_column(default=0)
+ __table_args__=(UniqueConstraint('org_id','product_id','warehouse_id'),CheckConstraint('quantity >= 0 AND reserved >= 0 AND reserved <= quantity'))
+class Supplier(ID,OrgID,Base):
+ __tablename__='suppliers'
+ name:Mapped[str]=mapped_column(String(120))
+ active:Mapped[bool]=mapped_column(default=True)
+class Offer(ID,OrgID,Base):
+ __tablename__='offers'
+ supplier_id:Mapped[str]=mapped_column(ForeignKey('suppliers.id'))
+ product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
+ price_paise:Mapped[int]=mapped_column(BigInteger)
+ capacity:Mapped[int]
+ lead_days:Mapped[int]
+ __table_args__=(UniqueConstraint('org_id','supplier_id','product_id'),CheckConstraint('price_paise > 0 AND capacity >= 0 AND lead_days >= 0'))
+class Order(ID,OrgID,Base):
+ __tablename__='orders'
+ customer:Mapped[str]=mapped_column(String(120))
+ product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
+ quantity:Mapped[int]
+ deadline_days:Mapped[int]
+ status:Mapped[str]=mapped_column(String(40),default='OPEN')
+ __table_args__=(CheckConstraint('quantity > 0 AND deadline_days > 0'),)
+class Disruption(ID,OrgID,Base):
+ __tablename__='disruptions'
+ order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+ kind:Mapped[str]=mapped_column(String(40))
+ status:Mapped[str]=mapped_column(String(40),default='OPEN')
+class Plan(ID,OrgID,Base):
+ __tablename__='plans'
+ order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+ creator_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+ approver_id:Mapped[str|None]=mapped_column(ForeignKey('users.id'),nullable=True)
+ status:Mapped[str]=mapped_column(String(40))
+ fingerprint:Mapped[str]=mapped_column(String(64))
+ proposal:Mapped[dict]=mapped_column(JSON)
+ expires:Mapped[int]
+class Purchase(ID,OrgID,Base):
+ __tablename__='purchases'
+ plan_id:Mapped[str]=mapped_column(ForeignKey('plans.id'))
+ offer_id:Mapped[str]=mapped_column(ForeignKey('offers.id'))
+ quantity:Mapped[int]
+ cost_paise:Mapped[int]=mapped_column(BigInteger)
+ __table_args__=(UniqueConstraint('plan_id','offer_id'),)
+class Reservation(ID,OrgID,Base):
+ __tablename__='reservations'
+ plan_id:Mapped[str]=mapped_column(ForeignKey('plans.id'))
+ stock_id:Mapped[str]=mapped_column(ForeignKey('inventory.id'))
+ quantity:Mapped[int]
+ __table_args__=(UniqueConstraint('plan_id','stock_id'),)
+class Shipment(ID,OrgID,Base):
+ __tablename__='shipments'
+ plan_id:Mapped[str]=mapped_column(ForeignKey('plans.id'),unique=True)
+ order_id:Mapped[str]=mapped_column(ForeignKey('orders.id'))
+ quantity:Mapped[int]
+ status:Mapped[str]=mapped_column(String(40),default='PLANNED')
+class Audit(ID,OrgID,Base):
+ __tablename__='audit'
+ actor_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+ action:Mapped[str]=mapped_column(String(80))
+ detail:Mapped[dict]=mapped_column(JSON)
+ at:Mapped[int]=mapped_column(default=now)

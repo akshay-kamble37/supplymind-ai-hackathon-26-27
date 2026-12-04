@@ -1,0 +1,82 @@
+import os, tempfile
+from pathlib import Path
+# isolated test database; never use configured production database
+TEST_DIR=tempfile.TemporaryDirectory()
+os.environ['DATABASE_URL']='sqlite:///'+str(Path(TEST_DIR.name)/'tests.db')
+os.environ['APP_ENV']='test'
+from fastapi.testclient import TestClient
+from app.main import app
+from app.optimizer import optimize
+from app.db import Session, Stock, User
+from sqlalchemy import select
+import pytest
+H={'X-SupplyMind-Request':'1'}
+PW='demonstration-password-123'
+def post(c,url,d=None,expected=200):
+ r=c.post('/api/v1'+url,json=d or {},headers=H); assert r.status_code==expected,(url,r.status_code,r.text);return r.json()
+def get(c,url):
+ r=c.get('/api/v1'+url); assert r.status_code==200,r.text; return r.json()
+@pytest.fixture
+def setup():
+ import uuid
+ suffix=uuid.uuid4().hex
+ with TestClient(app) as admin,TestClient(app) as finance,TestClient(app) as outsider:
+  for c,tag in [(admin,'admin'),(finance,'finance'),(outsider,'outside')]: post(c,'/auth/register',{'name':tag,'email':tag+suffix+'@example.test','password':PW},201)
+  org=post(admin,'/organizations',{'name':'Test','budget_paise':300000000,'demo':True},201); root='/organizations/'+org['id']
+  inv=post(admin,root+'/invitations',{'email':'finance'+suffix+'@example.test','role':'finance'},201)
+  post(finance,'/invitations/accept',{'token':inv['token']}); post(finance,'/invitations/accept',{'token':inv['token']},400)
+  order=post(admin,root+'/demo-seed')['order_id'];yield admin,finance,outsider,root,order
+
+def test_closed_loop(setup):
+ a,f,o,root,order=setup
+ p=post(a,root+'/plans',{'order_id':order});assert p['proposal']['shortage']==80;assert p['proposal']['procurement_cost_paise']==268000000;assert p['proposal']['purchases'][0]['supplier']=='Supplier B'
+ path=root+'/plans/'+p['id'];post(a,path+'/execute',expected=409);post(a,path+'/approve',expected=403);post(o,path+'/approve',expected=404);assert post(f,path+'/approve')['status']=='APPROVED';post(f,path+'/execute',expected=403)
+ r=post(a,path+'/execute');assert r['verification']['verified']; assert post(a,path+'/execute')['replayed'];assert get(a,path+'/verify')['verified'];assert len(get(a,root+'/records/purchases'))==1;assert get(a,root+'/records/inventory')[0]['reserved']==120;assert get(a,root+'/dashboard')['committed_paise']==268000000
+
+def test_stale_after_approval(setup):
+ a,f,o,root,order=setup;p=post(a,root+'/plans',{'order_id':order});path=root+'/plans/'+p['id'];post(f,path+'/approve'); stock=get(a,root+'/records/inventory')[0];post(a,root+'/inventory',{'product_id':stock['product_id'],'warehouse_id':stock['warehouse_id'],'quantity':119});assert post(a,path+'/execute')['plan']['status']=='STALE';assert get(a,root+'/records/purchases')==[]
+
+def test_rejected(setup):
+ a,f,o,root,order=setup;p=post(a,root+'/plans',{'order_id':order});path=root+'/plans/'+p['id'];assert post(f,path+'/reject')['status']=='REJECTED';post(a,path+'/execute',expected=409);assert get(a,root+'/records/reservations')==[]
+
+def test_simulation_isolated(setup):
+ a,f,o,root,order=setup; before=get(a,root+'/records/inventory');r=post(a,root+'/simulations',{'order_id':order,'quantity':250});assert r['scenario']['solver_status']=='INFEASIBLE';assert get(a,root+'/records/inventory')==before;assert get(a,root+'/records/plans')==[]
+
+def test_tenant_boundary(setup):
+ a,f,o,root,order=setup;assert o.get('/api/v1'+root+'/records/inventory').status_code==404
+ other=post(o,'/organizations',{'name':'Other','budget_paise':0},201);post(o,'/organizations/'+other['id']+'/plans',{'order_id':order},404)
+
+def test_auth_and_request_protection(setup):
+ a,f,o,root,order=setup;email=get(a,'/auth/me')['email'];assert a.post('/api/v1/auth/logout').status_code==403;post(a,'/auth/logout');assert a.get('/api/v1/auth/me').status_code==401;post(a,'/auth/login',{'email':email,'password':'bad'},401);post(a,'/auth/login',{'email':email,'password':PW});assert get(a,'/auth/me')['email']==email
+ with Session() as s: assert s.scalar(select(User).where(User.email==email)).password_hash.startswith('$argon2')
+
+def test_budget_and_capacity(setup):
+ a,f,o,root,order=setup;r=post(a,root+'/simulations',{'order_id':order,'budget_paise':1});assert r['scenario']['solver_status']=='INFEASIBLE';assert 'budget' in r['scenario']['reason'];r=post(a,root+'/simulations',{'order_id':order,'deadline_days':7});assert r['scenario']['purchases'][0]['supplier']=='Supplier C';assert r['scenario']['procurement_cost_paise']==248000000
+
+def test_health_and_frontend(setup):
+ a,*_=setup;assert get(a,'/health/live')['status']=='ok';assert get(a,'/health/ready')['status']=='ready';assert a.get('/').status_code==200;assert a.get('/static/app.js').status_code==200
+
+def test_tool_registry_execution(setup):
+ a,f,o,root,order=setup;tools=get(a,root+'/tools');assert len(tools)==11
+ for t in tools:
+  r=post(a,root+'/tools/execute',{'name':t['name'],'arguments':{'order_id':order}});assert r['tool']==t['name'] and r['trace_id'] and isinstance(r['result'],dict)
+ assert len([x for x in get(a,root+'/records/audit') if x['action']=='tool.executed'])==11
+ post(o,root+'/tools/execute',{'name':'get_inventory','arguments':{'order_id':order}},404)
+ post(a,root+'/tools/execute',{'name':'arbitrary_sql','arguments':{'order_id':order}},404)
+ post(a,root+'/tools/execute',{'name':'get_inventory','arguments':{'order_id':order,'org_id':'forged'}},422)
+
+def test_concurrent_execution_is_idempotent(setup):
+ from concurrent.futures import ThreadPoolExecutor
+ a,f,o,root,order=setup;p=post(a,root+'/plans',{'order_id':order});path=root+'/plans/'+p['id'];post(f,path+'/approve')
+ cookie=a.cookies.get('supplymind_session')
+ def worker():
+  with TestClient(app) as c:
+   c.cookies.set('supplymind_session',cookie);return post(c,path+'/execute')
+ with ThreadPoolExecutor(max_workers=2) as pool: results=list(pool.map(lambda _:worker(),range(2)))
+ assert all(x['verification']['verified'] for x in results);assert sum(x['replayed'] for x in results)==1;assert len(get(a,root+'/records/purchases'))==1
+
+def test_concurrent_plans_cannot_overallocate(setup):
+ a,f,o,root,order=setup;stock=get(a,root+'/records/inventory')[0];other=post(a,root+'/orders',{'customer':'Second fictional customer','product_id':stock['product_id'],'quantity':100,'deadline_days':3})
+ p1=post(a,root+'/plans',{'order_id':order});p2=post(a,root+'/plans',{'order_id':other['id']});paths=[root+'/plans/'+p['id'] for p in (p1,p2)]
+ for path in paths:assert post(f,path+'/approve')['status']=='APPROVED'
+ assert post(a,paths[0]+'/execute')['verification']['verified'];assert post(a,paths[1]+'/execute')['plan']['status']=='STALE';assert get(a,root+'/records/inventory')[0]['reserved']==120

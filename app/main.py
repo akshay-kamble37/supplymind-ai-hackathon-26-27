@@ -1,0 +1,255 @@
+import os, hashlib, json, secrets, time, re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ConfigDict
+from sqlalchemy import select, text, func
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from .db import *
+from .optimizer import optimize
+
+PH=PasswordHasher(); DUMMY=PH.hash('not-a-real-password'); COOKIE='supplymind_session'; TTL=8*3600
+ROLES={'admin','manager','procurement','warehouse','logistics','finance','auditor'}
+WRITE={'admin','manager','procurement','warehouse','logistics'}; APPROVE={'admin','finance'}; PLAN={'admin','manager','procurement'}
+PROD=os.getenv('APP_ENV')=='production'
+if PROD: raise RuntimeError('Pilot release: production disabled until identity verification, rate limiting, PostgreSQL tests and security review are complete')
+@asynccontextmanager
+async def lifespan(app):
+ if not PROD: Base.metadata.create_all(engine)
+ yield
+app=FastAPI(title='SupplyMind AI — local pilot',version='0.1.0',lifespan=lifespan)
+STATIC=Path(__file__).parent/'static'
+app.mount('/static',StaticFiles(directory=STATIC),name='static')
+@app.get('/',include_in_schema=False)
+def home(): return FileResponse(STATIC/'index.html')
+def error(code,msg): raise HTTPException(code,msg)
+@app.middleware('http')
+async def security(request,call_next):
+ if request.url.path.startswith('/api/') and request.method not in {'GET','HEAD','OPTIONS'} and request.headers.get('x-supplymind-request')!='1':
+  return JSONResponse({'detail':'Missing request protection header'},403)
+ response=await call_next(request)
+ response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
+ response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+ if request.url.path.startswith('/api/'): response.headers['Cache-Control']='no-store'
+ return response
+@app.exception_handler(IntegrityError)
+async def conflict(request,exc): return JSONResponse({'detail':'Conflicting or invalid record'},409)
+@app.exception_handler(SQLAlchemyError)
+async def db_error(request,exc): return JSONResponse({'detail':'Database operation unavailable'},503)
+def db(request:Request):
+ with Session() as s:
+  try:
+   if URL.startswith('sqlite') and request.method not in {'GET','HEAD','OPTIONS'}: s.execute(text('BEGIN IMMEDIATE'))
+   yield s
+   s.commit()
+  except Exception:
+   s.rollback(); raise
+
+def digest(value): return hashlib.sha256(value.encode()).hexdigest()
+def email(value):
+ value=value.strip().lower()
+ if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',value): error(422,'Invalid email')
+ return value
+def login_cookie(s,u,response):
+ token=secrets.token_urlsafe(32); s.add(LoginSession(token_hash=digest(token),user_id=u.id,expires=now()+TTL)); s.flush()
+ response.set_cookie(COOKIE,token,max_age=TTL,httponly=True,secure=PROD,samesite='strict',path='/')
+def user(request:Request,s=Depends(db,scope="function")):
+ token=request.cookies.get(COOKIE,''); sess=s.get(LoginSession,digest(token))
+ if not sess or sess.expires<=now(): error(401,'Sign in required')
+ u=s.get(User,sess.user_id)
+ if not u: error(401,'Sign in required')
+ return u
+
+def org_context(org_id:str, u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ m=s.scalar(select(Membership).where(Membership.user_id==u.id,Membership.org_id==org_id))
+ if not m: error(404,'Organization not found')
+ return (u,m)
+def guard(ctx,roles):
+ if ctx[1].role not in roles: error(403,'Insufficient permission')
+def lock_org(s,org_id):
+ o=s.scalar(select(Organization).where(Organization.id==org_id).with_for_update())
+ if not o: error(404,'Organization not found')
+ return o
+def owned(s,model,id,org_id):
+ obj=s.scalar(select(model).where(model.id==id,model.org_id==org_id))
+ if not obj: error(404,'Record not found')
+ return obj
+def rows(s,model,org_id): return list(s.scalars(select(model).where(model.org_id==org_id).order_by(model.id)))
+def audit(s,ctx,action,detail): s.add(Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action=action,detail=detail))
+def output(obj): return {c.name:getattr(obj,c.name) for c in obj.__table__.columns}
+class Schema(BaseModel): model_config=ConfigDict(extra='forbid')
+class Register(Schema):
+ email:str=Field(max_length=254); name:str=Field(min_length=1,max_length=120); password:str=Field(min_length=12,max_length=128)
+class Login(Schema): email:str=Field(max_length=254); password:str=Field(min_length=1,max_length=128)
+class OrgInput(Schema): name:str=Field(min_length=1,max_length=120); budget_paise:int=Field(ge=0,le=10**14); demo:bool=True
+class InviteInput(Schema): email:str=Field(max_length=254); role:str
+class TokenInput(Schema): token:str=Field(min_length=20,max_length=128)
+class ProductInput(Schema): name:str=Field(min_length=1,max_length=120); sku:str=Field(min_length=1,max_length=60)
+class NameInput(Schema): name:str=Field(min_length=1,max_length=120)
+class StockInput(Schema): product_id:str; warehouse_id:str; quantity:int=Field(ge=0,le=10**7)
+class OfferInput(Schema): supplier_id:str; product_id:str; price_paise:int=Field(gt=0,le=10**10); capacity:int=Field(ge=0,le=10**7); lead_days:int=Field(ge=0,le=3650)
+class OrderInput(Schema): customer:str=Field(min_length=1,max_length=120); product_id:str; quantity:int=Field(gt=0,le=10**7); deadline_days:int=Field(gt=0,le=3650)
+class PlanInput(Schema): order_id:str
+class ScenarioInput(Schema): order_id:str; quantity:int|None=Field(default=None,gt=0,le=10**7); deadline_days:int|None=Field(default=None,gt=0,le=3650); budget_paise:int|None=Field(default=None,ge=0,le=10**14)
+@app.get('/api/v1/health/live')
+def live(): return {'status':'ok','version':'0.1.0'}
+@app.get('/api/v1/health/ready')
+def ready(s=Depends(db,scope="function")): s.execute(text('SELECT 1')); return {'status':'ready','database':'sqlite' if URL.startswith('sqlite') else 'postgresql'}
+@app.post('/api/v1/auth/register',status_code=201)
+def register(data:Register,response:Response,s=Depends(db,scope="function")):
+ u=User(email=email(data.email),name=data.name,password_hash=PH.hash(data.password)); s.add(u); s.flush(); login_cookie(s,u,response); return {'id':u.id,'name':u.name,'email':u.email}
+@app.post('/api/v1/auth/login')
+def login(data:Login,response:Response,s=Depends(db,scope="function")):
+ u=s.scalar(select(User).where(User.email==email(data.email)))
+ try: valid=PH.verify(u.password_hash if u else DUMMY,data.password)
+ except VerificationError: valid=False
+ if not u or not valid: error(401,'Invalid email or password')
+ login_cookie(s,u,response); return {'id':u.id,'name':u.name,'email':u.email}
+@app.post('/api/v1/auth/logout')
+def logout(request:Request,response:Response,s=Depends(db,scope="function")):
+ sess=s.get(LoginSession,digest(request.cookies.get(COOKIE,'')))
+ if sess: s.delete(sess)
+ response.delete_cookie(COOKIE,path='/'); return {'status':'signed_out'}
+@app.get('/api/v1/auth/me')
+def me(u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ memberships=s.scalars(select(Membership).where(Membership.user_id==u.id)).all()
+ return {'id':u.id,'name':u.name,'email':u.email,'organizations':[{'id':m.org_id,'role':m.role,'name':s.get(Organization,m.org_id).name} for m in memberships]}
+@app.post('/api/v1/organizations',status_code=201)
+def create_org(data:OrgInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ if not data.demo: error(422,'Only isolated demonstration organizations are enabled')
+ o=Organization(**data.model_dump()); s.add(o); s.flush(); m=Membership(org_id=o.id,user_id=u.id,role='admin'); s.add(m); audit(s,(u,m),'organization.created',{'id':o.id}); return output(o)
+P='/api/v1/organizations/{org_id}'
+@app.post(P+'/invitations',status_code=201)
+def invite(data:InviteInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,{'admin'}); oid=ctx[1].org_id; lock_org(s,oid)
+ if data.role not in ROLES-{'admin'}: error(422,'Invalid staff role')
+ token=secrets.token_urlsafe(32); i=Invitation(org_id=oid,email=email(data.email),role=data.role,token_hash=digest(token),expires=now()+86400); s.add(i); s.flush(); audit(s,ctx,'invitation.created',{'id':i.id,'role':i.role}); return {'token':token,'expires':i.expires,'delivery':'Copy privately to intended staff; email adapter not configured'}
+@app.post('/api/v1/invitations/accept')
+def accept(data:TokenInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
+ i=s.scalar(select(Invitation).where(Invitation.token_hash==digest(data.token)).with_for_update())
+ if not i or i.used or i.expires<=now() or i.email!=u.email: error(400,'Invalid, expired or mismatched invitation')
+ lock_org(s,i.org_id); m=Membership(org_id=i.org_id,user_id=u.id,role=i.role); s.add(m); i.used=True; audit(s,(u,m),'invitation.accepted',{'id':i.id}); return {'org_id':i.org_id,'role':i.role}
+def create(s,ctx,model,data,action):
+ guard(ctx,WRITE); oid=ctx[1].org_id; lock_org(s,oid); obj=model(org_id=oid,**data); s.add(obj); s.flush(); audit(s,ctx,action,{'id':obj.id}); return output(obj)
+@app.post(P+'/products')
+def product(data:ProductInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): return create(s,ctx,Product,data.model_dump(),'product.created')
+@app.post(P+'/warehouses')
+def warehouse(data:NameInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): return create(s,ctx,Warehouse,data.model_dump(),'warehouse.created')
+@app.post(P+'/suppliers')
+def supplier(data:NameInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")): return create(s,ctx,Supplier,data.model_dump(),'supplier.created')
+@app.post(P+'/inventory')
+def stock(data:StockInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,{'admin','warehouse','manager'}); oid=ctx[1].org_id; lock_org(s,oid); owned(s,Product,data.product_id,oid); owned(s,Warehouse,data.warehouse_id,oid)
+ existing=s.scalar(select(Stock).where(Stock.org_id==oid,Stock.product_id==data.product_id,Stock.warehouse_id==data.warehouse_id))
+ if existing:
+  if data.quantity<existing.reserved: error(409,'Quantity cannot be less than reservations')
+  existing.quantity=data.quantity; audit(s,ctx,'inventory.updated',{'id':existing.id}); return output(existing)
+ return create(s,ctx,Stock,data.model_dump(),'inventory.created')
+@app.post(P+'/offers')
+def offer(data:OfferInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); owned(s,Supplier,data.supplier_id,oid); owned(s,Product,data.product_id,oid)
+ existing=s.scalar(select(Offer).where(Offer.org_id==oid,Offer.supplier_id==data.supplier_id,Offer.product_id==data.product_id))
+ if existing:
+  for k,v in data.model_dump().items(): setattr(existing,k,v)
+  audit(s,ctx,'offer.updated',{'id':existing.id}); return output(existing)
+ return create(s,ctx,Offer,data.model_dump(),'offer.created')
+@app.post(P+'/orders')
+def order(data:OrderInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); owned(s,Product,data.product_id,oid); return create(s,ctx,Order,data.model_dump(),'order.created')
+@app.post(P+'/demo-seed')
+def seed(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,{'admin'}); oid=ctx[1].org_id; o=lock_org(s,oid)
+ if not o.demo or rows(s,Product,oid): error(409,'Seed requires empty demonstration organization')
+ p=Product(org_id=oid,name='Laptop',sku='LAP-001'); w=Warehouse(org_id=oid,name='Pune warehouse'); s.add_all([p,w]); s.flush(); s.add(Stock(org_id=oid,product_id=p.id,warehouse_id=w.id,quantity=120))
+ for name,price,lead in [('Supplier A',3200000,5),('Supplier B',3350000,2),('Supplier C',3100000,7)]:
+  sup=Supplier(org_id=oid,name=name); s.add(sup); s.flush(); s.add(Offer(org_id=oid,supplier_id=sup.id,product_id=p.id,price_paise=price,capacity=100,lead_days=lead))
+ order=Order(org_id=oid,customer='Fictional electronics retailer',product_id=p.id,quantity=200,deadline_days=3); s.add(order); s.flush(); s.add(Disruption(org_id=oid,order_id=order.id,kind='SUPPLIER_DELAY')); audit(s,ctx,'demo.seeded',{'order_id':order.id}); return {'order_id':order.id}
+MODELS={'products':Product,'warehouses':Warehouse,'inventory':Stock,'suppliers':Supplier,'offers':Offer,'orders':Order,'disruptions':Disruption,'plans':Plan,'purchases':Purchase,'reservations':Reservation,'shipments':Shipment,'audit':Audit}
+@app.get(P+'/records/{kind}')
+def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ if kind not in MODELS: error(404,'Unknown record type')
+ if kind=='audit': guard(ctx,{'admin','auditor','manager'})
+ return [output(x) for x in rows(s,MODELS[kind],ctx[1].org_id)]
+@app.get(P+'/dashboard')
+def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ oid=ctx[1].org_id; o=s.get(Organization,oid); return {'organization':o.name,'demo':o.demo,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise,'counts':{k:s.scalar(select(func.count()).select_from(v).where(v.org_id==oid)) for k,v in MODELS.items() if k!='audit'}}
+def snapshot(s,oid,order_id):
+ o=s.get(Organization,oid); order=owned(s,Order,order_id,oid)
+ stocks=[output(x) for x in rows(s,Stock,oid) if x.product_id==order.product_id]
+ offers=[]
+ for offer in rows(s,Offer,oid):
+  if offer.product_id==order.product_id:
+   sup=owned(s,Supplier,offer.supplier_id,oid); offers.append({**output(offer),'active':sup.active,'supplier':sup.name})
+ return {'order':output(order),'stock':stocks,'offers':offers,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise}
+def fingerprint(data): return digest(json.dumps(data,sort_keys=True,separators=(',',':')))
+@app.post(P+'/simulations')
+def simulate(data:ScenarioInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ oid=ctx[1].org_id; lock_org(s,oid); snap=snapshot(s,oid,data.order_id); baseline=optimize(snap)
+ if data.quantity is not None: snap['order']['quantity']=data.quantity
+ if data.deadline_days is not None: snap['order']['deadline_days']=data.deadline_days
+ if data.budget_paise is not None: snap['budget_paise']=data.budget_paise
+ return {'mode':'isolated deterministic what-if calculation','baseline':baseline,'scenario':optimize(snap)}
+@app.post(P+'/plans')
+def plan(data:PlanInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN); oid=ctx[1].org_id; lock_org(s,oid); snap=snapshot(s,oid,data.order_id)
+ if snap['order']['status']!='OPEN': error(409,'Order already planned')
+ result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']}); return output(p)
+@app.post(P+'/plans/{plan_id}/approve')
+def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
+ if p.creator_id==ctx[0].id: error(403,'Separate approver required')
+ if p.status!='AWAITING_APPROVAL': error(409,'Plan not awaiting approval')
+ if p.expires<=now(): p.status='EXPIRED'
+ elif p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)): p.status='STALE'
+ else: p.status='APPROVED'; p.approver_id=ctx[0].id
+ audit(s,ctx,'plan.approval_result',{'id':p.id,'status':p.status}); return output(p)
+@app.post(P+'/plans/{plan_id}/reject')
+def reject(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
+ if p.creator_id==ctx[0].id: error(403,'Separate approver required')
+ if p.status!='AWAITING_APPROVAL': error(409,'Plan not awaiting approval')
+ p.status='REJECTED'; audit(s,ctx,'plan.rejected',{'id':p.id}); return output(p)
+def verify(s,p):
+ purchases=list(s.scalars(select(Purchase).where(Purchase.org_id==p.org_id,Purchase.plan_id==p.id))); reservations=list(s.scalars(select(Reservation).where(Reservation.org_id==p.org_id,Reservation.plan_id==p.id))); shipment=s.scalar(select(Shipment).where(Shipment.org_id==p.org_id,Shipment.plan_id==p.id))
+ expected_p=sorted((x['offer_id'],x['quantity'],x['cost_paise']) for x in p.proposal['purchases']); actual_p=sorted((x.offer_id,x.quantity,x.cost_paise) for x in purchases); expected_r=sorted((x['stock_id'],x['quantity']) for x in p.proposal['allocations']); actual_r=sorted((x.stock_id,x.quantity) for x in reservations)
+ return {'verified':expected_p==actual_p and expected_r==actual_r and shipment is not None and shipment.quantity==p.proposal['demand'] and shipment.order_id==p.order_id,'purchase_ids':[x.id for x in purchases],'reservation_ids':[x.id for x in reservations],'shipment_id':shipment.id if shipment else None,'external_commitments':False}
+@app.post(P+'/plans/{plan_id}/execute')
+def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ guard(ctx,PLAN); oid=ctx[1].org_id; o=lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
+ if p.status=='VERIFIED': return {'plan':output(p),'verification':verify(s,p),'replayed':True}
+ if p.status!='APPROVED': error(409,'Approved plan required')
+ if p.expires<=now() or p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)):
+  p.status='EXPIRED' if p.expires<=now() else 'STALE'; audit(s,ctx,'plan.invalidated',{'id':p.id,'status':p.status}); return {'plan':output(p),'verification':None}
+ result=p.proposal
+ for a in result['allocations']:
+  stock=owned(s,Stock,a['stock_id'],oid); stock.reserved+=a['quantity']; s.add(Reservation(org_id=oid,plan_id=p.id,stock_id=stock.id,quantity=a['quantity']))
+ for a in result['purchases']:
+  offer=owned(s,Offer,a['offer_id'],oid); offer.capacity-=a['quantity']; s.add(Purchase(org_id=oid,plan_id=p.id,offer_id=offer.id,quantity=a['quantity'],cost_paise=a['cost_paise']))
+ o.committed_paise+=result['procurement_cost_paise']; order=owned(s,Order,p.order_id,oid); order.status='RECOVERY_PLANNED'; s.add(Shipment(org_id=oid,plan_id=p.id,order_id=order.id,quantity=order.quantity))
+ for d in rows(s,Disruption,oid):
+  if d.order_id==order.id: d.status='RECOVERY_PLANNED'
+ s.flush(); evidence=verify(s,p)
+ if not evidence['verified']: error(500,'Execution verification failed; rolled back')
+ p.status='VERIFIED'; audit(s,ctx,'plan.verified',{'id':p.id,**evidence}); return {'plan':output(p),'verification':evidence,'replayed':False}
+@app.get(P+'/plans/{plan_id}/verify')
+def verification(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ p=owned(s,Plan,plan_id,ctx[1].org_id); return verify(s,p)
+
+# Explicit, bounded read-only tool console. Group labels are not autonomous agents.
+from .tools import REGISTRY, OrderArgs, metadata
+class ToolInput(Schema):
+ name:str=Field(min_length=1,max_length=80)
+ arguments:OrderArgs
+@app.get(P+'/tools')
+def tool_registry(ctx=Depends(org_context,scope="function")):
+ return metadata()
+@app.post(P+'/tools/execute')
+def tool_execute(data:ToolInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+ if data.name not in REGISTRY: error(404,'Tool not registered')
+ oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=snapshot(s,oid,data.arguments.order_id); result=fn(snap); trace=uid()
+ evidence={'trace_id':trace,'tool':data.name,'agent_group':agent,'order_id':data.arguments.order_id,'snapshot_fingerprint':fingerprint(snap),'duration_ms':round((time.monotonic()-start)*1000,3),'result':result,'mode':'explicit read-only tool selection'}
+ audit(s,ctx,'tool.executed',evidence); return evidence

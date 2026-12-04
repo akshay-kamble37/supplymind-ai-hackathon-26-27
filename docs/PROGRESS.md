@@ -1,0 +1,46 @@
+# Implementation progress — local pilot v0.1.0
+
+## Evidence and milestone tracker
+
+| Milestone | Status | Evidence or remaining scope |
+|---|---|---|
+| M01 | Partial | Repository structure, requirements snapshot, documented architecture; full architecture and backlog diagrams pending |
+| M02 | Partial | 17 SQLAlchemy tables, initial Alembic migration, SQLite test DB and small fictional seed; Neon, pgvector, Redis, full seed and PostgreSQL verification pending |
+| M03 | Partial | Local registration/login/logout, hashed sessions, organization creation, role assignment via invitations, tenant checks; Google optional but not implemented, email verification/recovery/rate limiting and full permission matrix pending |
+| M04 | Partial | Product, warehouse, supplier, stock, offer, order records; internal purchase, reservation, shipment and audit records; remaining business modules and UI pending |
+| M05 | Partial | 11/50 actual registered read-only tools tested, trace logging, typed order ID; write tools, typed outputs, full per-tool policy metadata and retries pending |
+| M06 | Pending | LangGraph, 9 autonomous agents, Gemini, checkpoints, SSE and dynamic tool selection not implemented |
+| M07 | Partial | Exact constrained single-SKU cost allocation; integrated OR-Tools, transportation, multi-SKU and warehouse constraints pending |
+| M08 | Partial | Seeded disruption, shortage and impact calculations; automatic event detection and worker pending |
+| M09 | Partial | Approval and rejection, separate approver, immutable-by-API proposal snapshot, expiry/staleness, transactional execution, idempotency, audit and record verification tested locally; full policy engine and outbox pending |
+| M10 | Partial | Isolated what-if quantity/budget/deadline comparison; persistent simulations, React Flow graph and SimPy digital twin pending |
+| M11 | Pending | RAG, pgvector, document ingestion and memory |
+| M12 | Pending | MCP server and tests |
+| M13 | Pending | All 23 required locales and RTL support; pilot UI English only |
+| M14 | Partial | Same-origin responsive control tower, record tables, forms, approval workflow and tool console; requested Next.js frontend, public pages, broader UX and browser verification pending |
+| M15 | Partial | Local tenant, approval, request-header, staleness and idempotency tests; production hardening, concurrency on PostgreSQL, injection tests and scans pending |
+| M16 | Partial | 11 API tests passed; browser test blocked; 12-scenario suite, benchmarks and AI/locale evaluations pending |
+| M17 | Pending | No repository or cloud deployment for SupplyMind was located; Docker and CI config included, not run in cloud |
+| M18 | Pending | No production-ready release; only local pilot delivered |
+
+## Verification performed
+
+- `python -m pytest -q`: 11 passed, zero failed/skipped.
+- `node --check app/static/app.js`: passed.
+- Alembic SQLite upgrade to `0001_initial` and rollback to base: passed, disposable database.
+- Python compile check: passed.
+- Real browser smoke test: attempted; `net::ERR_BLOCKED_BY_ADMINISTRATOR` navigating to local server. Browser UI not independently verified.
+- Dependency retrieval: npm and pip DNS resolution errors. No new libraries installed.
+- GitHub repository check (connected owner): no SupplyMind AI repository visible. Connector has no repository-creation operation.
+- Neon project lookup: no matching SupplyMind project.
+- Vercel project lookup: no matching SupplyMind project on the selected connected account.
+- Render workspace lookup succeeded; no service creation/deployment was attempted.
+- Production PostgreSQL schema, live credentials, cloud CI, image build, LLM, MCP and public deployment: not verified or executed.
+
+## Decisions and limitations
+
+Chose email/password registration over Google OAuth to avoid external identity credentials. No Auth0 dependency. Chose a small, testable offline core rather than fake completion. Local demo uses SQLite, plain JavaScript, exact simplified optimization, explicit tools and no live external actions. All cloud resources and unrelated repositories remain unchanged. Production is disabled. External API and OAuth secrets must be entered only in provider secret settings, not committed to a repository.
+
+## Next implementation order
+
+Create a new dedicated GitHub repository; finish M02–M03 using isolated Neon/PostgreSQL, Alembic and identity security; implement full business modules and the 50-tool gateway; integrate Gemini/LangGraph with real traces and approvals; implement OR-Tools/SimPy and digital twin; complete knowledge/MCP/23 locales and Next.js migration; run full verification/security/benchmark suite; only then deploy and verify all services.

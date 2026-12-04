@@ -1,0 +1,6 @@
+...........                                                              [100%]
+11 passed in 3.38s
+
+Browser smoke: blocked by administrator policy.
+SQLite Alembic upgrade/current/downgrade: passed.
+Node syntax check: passed.
