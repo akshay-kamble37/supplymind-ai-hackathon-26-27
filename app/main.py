@@ -358,7 +358,7 @@ def verification(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends
  p=owned(s,Plan,plan_id,ctx[1].org_id); return verify(s,p)
 
 # Explicit, bounded read-only tool console. Group labels are not autonomous agents.
-from .tools import REGISTRY, OrderArgs, metadata
+from .tools import REGISTRY, OrderArgs, metadata, run_read_tool
 class ToolInput(Schema):
  name:str=Field(min_length=1,max_length=80)
  arguments:OrderArgs
@@ -368,7 +368,7 @@ def tool_registry(ctx=Depends(org_context,scope="function")):
 @app.post(P+'/tools/execute')
 def tool_execute(data:ToolInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  if data.name not in REGISTRY: error(404,'Tool not registered')
- oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=tool_snapshot(s,oid,data.arguments.order_id); result=fn(snap); trace=uid()
+ oid=ctx[1].org_id; lock_org(s,oid); agent,desc,fn=REGISTRY[data.name]; start=time.monotonic(); snap=tool_snapshot(s,oid,data.arguments.order_id); result=run_read_tool(data.name,snap); trace=uid()
  evidence={'trace_id':trace,'tool':data.name,'agent_group':agent,'order_id':data.arguments.order_id,'snapshot_fingerprint':fingerprint(snap),'duration_ms':round((time.monotonic()-start)*1000,3),'result':result,'mode':'explicit read-only tool selection'}
  audit(s,ctx,'tool.executed',evidence); return evidence
 

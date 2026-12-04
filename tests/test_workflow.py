@@ -66,6 +66,7 @@ def test_health_and_frontend(setup):
 def test_tool_registry_execution(setup):
  a,f,o,root,order=setup;tools=get(a,root+'/tools');assert len(tools)==35
  for t in tools:
+  assert t['output_schema'] and t['permissions']
   r=post(a,root+'/tools/execute',{'name':t['name'],'arguments':{'order_id':order}});assert r['tool']==t['name'] and r['trace_id'] and isinstance(r['result'],dict)
  assert len([x for x in get(a,root+'/records/audit') if x['action']=='tool.executed'])==35
  post(o,root+'/tools/execute',{'name':'get_inventory','arguments':{'order_id':order}},404)
@@ -234,3 +235,12 @@ def test_native_mcp_scope(setup,monkeypatch):
         assert client.post('/mcp/',json={'jsonrpc':'2.0','id':2,'method':'tools/list'},headers={**headers,'Origin':'https://untrusted.example.test'}).status_code==403
         post(a,root+'/mcp-credentials/'+credential['credential']['id']+'/revoke')
         assert rpc('tools/list').status_code==401
+
+MANDATORY_TOOLS=["get_inventory","check_stock_availability","detect_stock_shortage","calculate_reorder_level","reserve_inventory","transfer_inventory","release_inventory","search_suppliers","compare_supplier_quotes","evaluate_supplier_risk","check_supplier_capacity","create_purchase_order","submit_purchase_order","cancel_purchase_order","request_supplier_quotation","get_shipment_status","calculate_delivery_eta","optimize_delivery_route","compare_transport_options","create_shipment","reschedule_shipment","track_delivery","detect_disruption","analyze_root_cause","get_affected_orders","calculate_disruption_impact","generate_recovery_plans","create_disruption_ticket","optimize_procurement","optimize_inventory_allocation","optimize_warehouse_selection","optimize_supply_chain_plan","validate_constraints","rank_recovery_plans","create_simulation","simulate_supplier_failure","simulate_demand_surge","simulate_recovery_plan","compare_simulation_results","calculate_performance_metrics","calculate_procurement_cost","calculate_transportation_cost","calculate_penalty_cost","calculate_cost_savings","validate_budget","validate_business_policy","request_human_approval","execute_recovery_plan","send_notification","verify_execution"]
+def test_original_mandatory_tool_names_and_read_contracts():
+    from app.tools import REGISTRY
+    from app.tool_contracts import OUTPUT_MODELS
+    from app.action_gateway import ACTIONS
+    assert len(MANDATORY_TOOLS)==50 and len(set(MANDATORY_TOOLS))==50
+    assert set(MANDATORY_TOOLS)<=set(REGISTRY)|set(ACTIONS)
+    assert set(REGISTRY)==set(OUTPUT_MODELS)

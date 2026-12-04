@@ -5,7 +5,7 @@ from fastapi import Depends
 from pydantic import Field
 from .db import *
 from .main import app,P,db,org_context,owned,output,audit,error,tool_snapshot,snapshot,Schema,MODELS,fingerprint,guard,lock_org,PLAN,PlanInput,plan
-from .tools import REGISTRY,metadata
+from .tools import REGISTRY,metadata,run_read_tool
 from .optimizer import optimize
 LOCALES=set('en hi mr gu bn ta te kn ml pa ur as or sa kok mni brx doi ks mai ne sat sd'.split())
 GROUPS=['Inventory','Procurement','Logistics','Disruption','Optimization','Simulation','Finance','Governance']
@@ -42,7 +42,7 @@ def run_graph(selected,snap):
   def execute(state):
    name=state['pending'][0]
    if REGISTRY[name][0]!=group: raise RuntimeError('Routing mismatch')
-   start=time.monotonic();result=REGISTRY[name][2](snap)
+   start=time.monotonic();result=run_read_tool(name,snap)
    return {'pending':state['pending'][1:],'events':state['events']+[{'trace_id':uid(),'agent':group,'tool':name,'duration_ms':round((time.monotonic()-start)*1000,3),'result':result}]}
   return execute
  graph=StateGraph(State);graph.add_node('supervisor',supervisor)

@@ -32,7 +32,10 @@ REGISTRY={
  'calculate_procurement_cost':('Finance','Calculate procurement-only cost from recorded offers',costs),
  'validate_budget':('Finance','Compare procurement cost and remaining budget',budget),
 }
-def metadata(): return [{'name':k,'agent_group':v[0],'description':v[1],'read_only':True,'version':'0.1','input_schema':OrderArgs.model_json_schema()} for k,v in REGISTRY.items()]
+from .tool_contracts import OUTPUT_MODELS,validate_result
+def metadata(): return [{'name':k,'agent_group':v[0],'description':v[1],'read_only':True,'version':'0.2','input_schema':OrderArgs.model_json_schema(),'output_schema':OUTPUT_MODELS[k].model_json_schema(),'permissions':['authenticated_organization_member']} for k,v in REGISTRY.items()]
+def run_read_tool(name,snapshot):
+ return validate_result(name,REGISTRY[name][2](snapshot))
 
 def shipments(s): return {'shipments':s.get('shipments',[])}
 def carriers(s): return {'options':sorted([o for o in s.get('transport_providers',[]) if o['capacity']>=s['order']['quantity']],key=lambda o:(o['cost_paise'],o['lead_days']))}
