@@ -11,6 +11,8 @@ from sqlalchemy import select, text, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from .db import *
 from .optimizer import optimize
+from .auth_limits import LIMITS, consume
+from starlette.concurrency import run_in_threadpool
 
 PH=PasswordHasher(); DUMMY=PH.hash('not-a-real-password'); COOKIE='supplymind_session'; TTL=8*3600
 ROLES={'admin','manager','procurement','warehouse','logistics','finance','auditor'}
@@ -31,6 +33,13 @@ def error(code,msg): raise HTTPException(code,msg)
 async def security(request,call_next):
  if request.url.path.startswith('/api/') and request.method not in {'GET','HEAD','OPTIONS'} and request.headers.get('x-supplymind-request')!='1':
   return JSONResponse({'detail':'Missing request protection header'},403)
+ if request.method=='POST' and request.url.path in LIMITS:
+  try:
+   allowed,retry_after=await run_in_threadpool(consume,request.url.path,request.client.host if request.client else 'unknown')
+  except SQLAlchemyError:
+   return JSONResponse({'detail':'Authentication temporarily unavailable'},503,headers={'Cache-Control':'no-store'})
+  if not allowed:
+   return JSONResponse({'detail':'Too many authentication requests; try again later'},429,headers={'Retry-After':str(retry_after),'Cache-Control':'no-store'})
  response=await call_next(request)
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
  response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"

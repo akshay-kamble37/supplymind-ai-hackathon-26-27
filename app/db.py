@@ -121,3 +121,10 @@ class Audit(ID,OrgID,Base):
  action:Mapped[str]=mapped_column(String(80))
  detail:Mapped[dict]=mapped_column(JSON)
  at:Mapped[int]=mapped_column(default=now)
+
+class AuthRateLimit(Base):
+    __tablename__ = 'auth_rate_limits'
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempts: Mapped[int]
+    expires: Mapped[int] = mapped_column(index=True)
+    __table_args__ = (CheckConstraint('attempts > 0'),)

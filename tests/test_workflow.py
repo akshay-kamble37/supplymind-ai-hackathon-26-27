@@ -108,3 +108,15 @@ def test_database_rejects_invalid_stock(setup):
             s.flush()
         s.rollback()
     assert get(a,root+'/records/inventory')[0]['reserved']==0
+
+def test_login_throttle_persists_and_ignores_forwarded_header():
+    with TestClient(app,client=('198.51.100.77', 50100)) as c:
+        for i in range(20):
+            response=c.post('/api/v1/auth/login',json={'email':'missing@example.test','password':'invalid'},headers={**H,'X-Forwarded-For':f'203.0.113.{i+1}'})
+            assert response.status_code==401
+    with TestClient(app,client=('198.51.100.77', 50101)) as c:
+        response=c.post('/api/v1/auth/login',json={'email':'missing@example.test','password':'invalid'},headers=H)
+        assert response.status_code==429
+        assert int(response.headers['retry-after'])>0
+    with TestClient(app,client=('198.51.100.78', 50102)) as c:
+        post(c,'/auth/login',{'email':'missing@example.test','password':'invalid'},401)

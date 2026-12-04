@@ -51,3 +51,7 @@ Create a new dedicated GitHub repository; finish M02–M03 using isolated Neon/P
 - Dedicated Neon creation attempted under the connected free organization; rejected because Vercel manages the organization. No Neon resources were created. Provision via the Vercel Marketplace or a separately authorized free Neon organization.
 - Added PostgreSQL 16 + pgvector disposable CI service, upgrade/downgrade/upgrade checks and full workflow suite against both SQLite and PostgreSQL. Test URL restricted to a local dedicated database; no live database credentials needed. Added database constraint and vector operation tests.
 - CI results for this change are pending until independently checked. Production remains disabled; no public deployment, live AI or external transactions enabled.
+
+## M03 continuation — auth request controls
+
+Added persistent fixed-window registration/login throttling with an independent committed transaction (failed passwords cannot roll back counters), atomic PostgreSQL/SQLite upsert and a test for cross-session persistence and ignoring untrusted forwarded headers. Limits are per ASGI peer address, not per account; trusted reverse-proxy configuration, account-level controls, scheduled expiry cleanup, email ownership verification and password recovery remain release gates. CI verification pending. Production startup guard unchanged.
