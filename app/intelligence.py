@@ -128,6 +128,6 @@ def request_approval(run_id:str,ctx=Depends(org_context,scope="function"),s=Depe
   return output(owned(s,Plan,run.result['plan_id'],oid))
  if run.result.get('snapshot_fingerprint')!=fingerprint(snapshot(s,oid,run.order_id)): error(409,'Workflow snapshot changed; rerun analysis')
  proposal=plan(PlanInput(order_id=run.order_id),ctx,s)
- run.result={**run.result,'plan_id':proposal['id'],'approval_status':proposal['status']}
+ run.result={**run.result,'plan_id':proposal['id'],'approval_status':proposal['status'],'execution_phase':proposal['status']}
  audit(s,ctx,'agent.approval_requested',{'run_id':run.id,'plan_id':proposal['id']})
  return proposal

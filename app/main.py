@@ -1,4 +1,4 @@
-import os, hashlib, json, secrets, time, re
+import os, hashlib, json, secrets, time, re, logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from argon2 import PasswordHasher
@@ -15,6 +15,7 @@ from .notification_service import approval_requested,status_changed
 from .auth_limits import LIMITS, consume
 from starlette.concurrency import run_in_threadpool
 
+log=logging.getLogger('supplymind.api')
 PH=PasswordHasher(); DUMMY=PH.hash('not-a-real-password'); COOKIE='supplymind_session'; TTL=8*3600
 ROLES={'admin','manager','procurement','warehouse','logistics','finance','auditor'}
 WRITE={'admin','manager','procurement','warehouse','logistics'}; APPROVE={'admin','finance'}; PLAN={'admin','manager','procurement'}
@@ -42,7 +43,10 @@ async def security(request,call_next):
    return JSONResponse({'detail':'Authentication temporarily unavailable'},503,headers={'Cache-Control':'no-store'})
   if not allowed:
    return JSONResponse({'detail':'Too many authentication requests; try again later'},429,headers={'Retry-After':str(retry_after),'Cache-Control':'no-store'})
+ started=time.monotonic(); correlation=uid()
  response=await call_next(request)
+ response.headers['X-Request-ID']=correlation
+ log.info('request_id=%s method=%s status=%s duration_ms=%s',correlation,request.method,response.status_code,round((time.monotonic()-started)*1000,2))
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
  response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
  if request.url.path.startswith('/api/'): response.headers['Cache-Control']='no-store'
@@ -123,7 +127,7 @@ def ready(s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0015_memory': error(503,'Database schema upgrade required')
+  if revision!='0016_mcp_credentials': error(503,'Database schema upgrade required')
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo'}
 @app.post('/api/v1/auth/register',status_code=201)
 def register(data:Register,response:Response,s=Depends(db,scope="function")):
@@ -249,6 +253,10 @@ def plan(data:PlanInput,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  result=optimize(snap); p=Plan(org_id=oid,order_id=data.order_id,creator_id=ctx[0].id,status='AWAITING_APPROVAL' if result['solver_status']=='OPTIMAL' else 'INFEASIBLE',fingerprint=fingerprint(snap),proposal=result,expires=now()+3600); s.add(p); s.flush(); audit(s,ctx,'plan.generated',{'id':p.id,'solver_status':result['solver_status']})
  if p.status=='AWAITING_APPROVAL': approval_requested(s,oid,ctx[0].id,p.id,'recovery plan')
  return output(p)
+def sync_agent_plan(s,p):
+ for run in s.scalars(select(AgentRun).where(AgentRun.org_id==p.org_id,AgentRun.order_id==p.order_id)):
+  if run.result.get('plan_id')==p.id:
+   run.result={**run.result,'approval_status':p.status,'execution_phase':'VERIFIED' if p.status=='VERIFIED' else 'READY_TO_EXECUTE' if p.status=='APPROVED' else p.status}
 @app.post(P+'/plans/{plan_id}/approve')
 def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
@@ -257,7 +265,7 @@ def approve(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  if p.expires<=now(): p.status='EXPIRED'
  elif p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)): p.status='STALE'
  else: p.status='APPROVED'; p.approver_id=ctx[0].id
- audit(s,ctx,'plan.approval_result',{'id':p.id,'status':p.status}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); return output(p)
+ audit(s,ctx,'plan.approval_result',{'id':p.id,'status':p.status}); status_changed(s,oid,p.creator_id,ctx[0].id,p.id,'recovery plan',p.status); sync_agent_plan(s,p); return output(p)
 @app.post(P+'/plans/{plan_id}/reject')
 def reject(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  guard(ctx,APPROVE); oid=ctx[1].org_id; lock_org(s,oid); p=owned(s,Plan,plan_id,oid)
@@ -275,7 +283,7 @@ def execute(plan_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,s
  if p.status=='VERIFIED': return {'plan':output(p),'verification':verify(s,p),'replayed':True}
  if p.status!='APPROVED': error(409,'Approved plan required')
  if p.expires<=now() or p.fingerprint!=fingerprint(snapshot(s,oid,p.order_id)):
-  p.status='EXPIRED' if p.expires<=now() else 'STALE'; audit(s,ctx,'plan.invalidated',{'id':p.id,'status':p.status}); return {'plan':output(p),'verification':None}
+  p.status='EXPIRED' if p.expires<=now() else 'STALE'; audit(s,ctx,'plan.invalidated',{'id':p.id,'status':p.status}); sync_agent_plan(s,p); return {'plan':output(p),'verification':None}
  result=p.proposal
  for a in result['allocations']:
   stock=owned(s,Stock,a['stock_id'],oid); stock.reserved+=a['quantity']; s.add(Reservation(org_id=oid,plan_id=p.id,stock_id=stock.id,quantity=a['quantity']))
@@ -341,3 +349,5 @@ from . import management
 from . import analytics
 
 from . import memory
+
+from . import mcp_credentials

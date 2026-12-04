@@ -120,3 +120,6 @@ Added account/profile/reset/verification views, master editing, member managemen
 
 ## Phase A local model and governed knowledge
 Added optional loopback-only model adapter for local tool selection and 768-dimension embeddings; no external model service required for default routing. Added transparent keyword auto selection with fallback, PDF ingestion with bounded extraction, hybrid reciprocal rank retrieval, PostgreSQL vector expression index and private persistent conversation threads linked to audit runs. Local model must be installed and configured separately; no inference verified. History is stored, not automatically interpreted by the model. Migration 0015 pending. No paid calls or external provider enabled.
+
+## Phase A MCP scope and governance diagnostics
+Added short-lived revocable hashed MCP credentials tied to one member and organization, scoped read-only API routes, FastMCP registry resource, and no cookie sharing. Added request IDs and duration logs without request payloads, and synchronization of linked agent-run approval/execution state. Migration 0016 additive; hosted MCP transport remains local stdio only and must be verified. No automatic financial execution or credentials generated in this session.

@@ -320,3 +320,12 @@ class ConversationTurn(ID,OrgID,Base):
     sequence:Mapped[int]
     created_at:Mapped[int]=mapped_column(default=now)
     __table_args__=(UniqueConstraint('conversation_id','sequence'),)
+
+class McpCredential(ID,OrgID,Base):
+    __tablename__='mcp_credentials'
+    user_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    token_hash:Mapped[str]=mapped_column(String(64),unique=True)
+    name:Mapped[str]=mapped_column(String(120))
+    expires:Mapped[int]
+    revoked_at:Mapped[int|None]=mapped_column(nullable=True)
+    created_at:Mapped[int]=mapped_column(default=now)
