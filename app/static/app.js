@@ -52,7 +52,7 @@ async function render(){
    let c=node('section',undefined,'metric');let value=d.metrics?.[k];c.append(node('span',label,'metric-label'),node('strong',value==null?'—':display(k,value)),node('p',description,'note'),jump('View details',target));metrics.append(c);
   }content.append(metrics);
   if(!d.counts?.products||!d.counts?.warehouses||!d.counts?.orders){
-   const setup=node('section',undefined,'setup-card');setup.append(node('h2','Set up your operations'),node('p','Enter your business records to begin planning. No sample records are added automatically.','note'));
+   const setup=node('section',undefined,'setup-card');setup.append(node('h2','Set up your operations'),node('p','Set up your product catalog, storage locations and customer orders to begin planning.','note'));
    const steps=node('div',undefined,'setup-grid');for(const [k,title,desc] of onboarding){if(k==='warehouses'&&!['admin','manager','warehouse'].includes(org.role)||['products','suppliers','customers','orders'].includes(k)&&!['admin','manager','procurement'].includes(org.role)||k==='inventory'&&!['admin','manager','warehouse'].includes(org.role))continue;let card=node('div',undefined,'setup-step');card.append(node('strong',title),node('p',desc,'note'),jump(d.counts?.[k]?'Manage':'Get started',k));steps.append(card)}if(steps.childElementCount)setup.append(steps);else setup.append(node('p','Ask an authorized team member to set up the business records.'));content.append(setup);
   }
   const panel=node('section',undefined,'setup-card');panel.append(node('h2','Orders to review'),node('p','Open orders sorted by delivery deadline.','note'),table(d.orders_to_review??[]),jump('View customer orders','orders'));content.append(panel);return
