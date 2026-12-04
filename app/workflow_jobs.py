@@ -123,6 +123,35 @@ def process(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,sc
         stale(job,s.get(AgentRun,job.run_id) if job.run_id else None);return job_progress(job,s)
     return advance(job,original,s)
 
+@app.post(P+'/workflow-jobs/{job_id}/drain')
+def drain(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    """Advance a bounded number of read-only steps without an always-on worker.
+
+    Each step is committed independently under the organization lock. A later
+    failure or disconnected client cannot undo an earlier durable checkpoint.
+    """
+    guard(ctx,PLAN)
+    oid=ctx[1].org_id
+    actor_id=ctx[0].id
+    deadline=time.monotonic()+15
+    result=None
+    for _ in range(6):
+        org=lock_org(s,oid)
+        member=s.scalar(select(Membership).where(Membership.org_id==oid,Membership.user_id==actor_id))
+        actor=s.get(User,actor_id)
+        if not actor or not member or member.role not in PLAN:error(403,'Current requester no longer has permission')
+        if not org.demo:error(403,'Demo organizations only')
+        job=owned(s,WorkflowJob,job_id,oid)
+        original=job_context(job,(actor,member),s)
+        if not original:
+            stale(job,s.get(AgentRun,job.run_id) if job.run_id else None)
+            result=job_progress(job,s)
+        else:
+            result=advance(job,original,s)
+        s.commit()
+        if result['status']!='QUEUED' or result['next_attempt_at'] or time.monotonic()>=deadline:break
+    return result
+
 @app.post(P+'/workflow-events/process')
 def events(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,PLAN);oid=ctx[1].org_id;lock_org(s,oid)
