@@ -114,3 +114,6 @@ Added recorded supplier performance observations, exact small-instance multi-sto
 
 ## Phase A PostgreSQL tenant integrity
 Migration 0014 adds 12 named unique tenant identifiers and 32 same-organization composite foreign keys for core business records, workflow jobs and knowledge. PostgreSQL constraints validate existing data; SQLite retains API isolation and existing constraints. This is not row-level security, and the hosted migration is not yet applied. Production guard remains.
+
+## Phase A Next.js business interfaces
+Added account/profile/reset/verification views, master editing, member management, operational approvals, reservations, quote requests, supplier metrics, route matrices, reports/export, read-only tool console, twin network and scenario forms, record search/pagination and five public information pages. Some workflows still need richer structured forms, API pagination wiring and full localization. No live browser verification claimed.
