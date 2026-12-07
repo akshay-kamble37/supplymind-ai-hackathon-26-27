@@ -247,8 +247,8 @@ def logout(request:Request,response:Response,s=Depends(db,scope="function")):
  response.delete_cookie(COOKIE,path='/',secure=(PROD or HOSTED),httponly=True,samesite='strict'); return {'status':'signed_out'}
 @app.get('/api/v1/auth/me')
 def me(u=Depends(user,scope="function"),s=Depends(db,scope="function")):
- memberships=s.scalars(select(Membership).where(Membership.user_id==u.id)).all()
- return {'id':u.id,'name':u.name,'email':u.email,'email_verified':u.email_verified_at is not None,'organizations':[{'id':m.org_id,'role':m.role,'name':s.get(Organization,m.org_id).name} for m in memberships]}
+ memberships=s.execute(select(Membership,Organization.name).join(Organization,Organization.id==Membership.org_id).where(Membership.user_id==u.id).order_by(Organization.name,Membership.org_id)).all()
+ return {'id':u.id,'name':u.name,'email':u.email,'email_verified':u.email_verified_at is not None,'organizations':[{'id':m.org_id,'role':m.role,'name':name} for m,name in memberships]}
 @app.post('/api/v1/organizations',status_code=201)
 def create_org(data:OrgInput,u=Depends(user,scope="function"),s=Depends(db,scope="function")):
  require_verified(u)
