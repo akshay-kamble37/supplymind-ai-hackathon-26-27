@@ -68,20 +68,23 @@ def advance(job,ctx,s):
         run=AgentRun(org_id=oid,order_id=job.order_id,user_id=ctx[0].id,request='Disruption event: analyze recovery options',locale='en',status='RUNNING',result={'events':[],'next_index':0,'attempts':0,'manual_retries':0,'workflow':job.workflow,'selected_tools':selected,'snapshot_fingerprint':basic,'analysis_fingerprint':full,'mode':'checkpointed_deterministic_langgraph','external_commitments':False})
         s.add(run);s.flush();job.run_id=run.id
     checkpoint=dict(run.result);index=checkpoint['next_index'];events=list(checkpoint['events'])
+    previous=dict(checkpoint);previous_index=index
     if checkpoint.get('next_attempt_at',0)>now():return job_progress(job,s)
     if index>=len(selected):error(409,'Invalid checkpoint')
     try:
         events,native=resume_graph(selected,snap,job.id,checkpoint.get('native_checkpoint'),events)
         index=len(events)
-        if [e['tool'] for e in events]!=selected[:index]:raise RuntimeError('Checkpoint tool sequence mismatch')
+        if not previous_index<index<=len(selected) or [e['tool'] for e in events]!=selected[:index]:raise RuntimeError('Checkpoint tool sequence mismatch')
         checkpoint.update({'events':events,'next_index':index,'attempts':0,'analysis_fingerprint':full,'native_checkpoint':native,'mode':'native_checkpointed_langgraph'})
         checkpoint.pop('last_error',None);checkpoint.pop('failed_tool',None);checkpoint.pop('last_failure_at',None);checkpoint.pop('next_attempt_at',None)
         if index==len(selected):
             run.status='COMPLETED';job.status='COMPLETED';job.completed_at=now()
         audit(s,ctx,'workflow.step_completed',{'job_id':job.id,'index':index,'tool':selected[index-1]})
     except Exception as exc:
+        # Keep the last committed checkpoint when a graph step fails.
+        checkpoint=previous
         attempts=checkpoint.get('attempts',0)+1
-        checkpoint.update({'attempts':attempts,'last_error':type(exc).__name__,'failed_tool':selected[checkpoint['next_index']],'last_failure_at':now()})
+        checkpoint.update({'attempts':attempts,'last_error':type(exc).__name__,'failed_tool':selected[previous_index],'last_failure_at':now()})
         if attempts>=3:
             run.status='FAILED';job.status='FAILED';job.completed_at=now();checkpoint.pop('next_attempt_at',None)
         else:checkpoint['next_attempt_at']=now()+min(120,15*2**(attempts-1))
