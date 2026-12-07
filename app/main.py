@@ -349,13 +349,16 @@ def records(kind:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scop
 def dashboard(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  oid=ctx[1].org_id; o=s.get(Organization,oid)
  def count(model,*conditions):
-  return s.scalar(select(func.count()).select_from(model).where(model.org_id==oid,*conditions))
- metrics={'open_orders':count(Order,Order.status=='OPEN'),
-          'available_units':s.scalar(select(func.coalesce(func.sum(Stock.quantity-Stock.reserved),0)).where(Stock.org_id==oid)),
-          'open_disruptions':count(Disruption,Disruption.status.in_(['OPEN','RECOVERY_PLANNED'])),
-          'pending_approvals':count(Plan,Plan.status=='AWAITING_APPROVAL')+count(BusinessOperation,BusinessOperation.status=='AWAITING_APPROVAL'),
-          'active_shipments':count(Shipment,Shipment.status.in_(['PLANNED','IN_TRANSIT','DELAYED'])),
-          'available_budget_paise':o.budget_paise-o.committed_paise}
+  return select(func.count()).select_from(model).where(model.org_id==oid,*conditions).scalar_subquery()
+ expressions={
+  'open_orders':count(Order,Order.status=='OPEN'),
+  'available_units':select(func.coalesce(func.sum(Stock.quantity-Stock.reserved),0)).where(Stock.org_id==oid).scalar_subquery(),
+  'open_disruptions':count(Disruption,Disruption.status.in_(['OPEN','RECOVERY_PLANNED'])),
+  'pending_approvals':count(Plan,Plan.status=='AWAITING_APPROVAL')+count(BusinessOperation,BusinessOperation.status=='AWAITING_APPROVAL'),
+  'active_shipments':count(Shipment,Shipment.status.in_(['PLANNED','IN_TRANSIT','DELAYED'])),
+ }
+ metrics=dict(s.execute(select(*(v.label(k) for k,v in expressions.items()))).one()._mapping)
+ metrics['available_budget_paise']=o.budget_paise-o.committed_paise
  orders=s.scalars(select(Order).where(Order.org_id==oid,Order.status=='OPEN').order_by(Order.deadline_days,Order.id).limit(5)).all()
  # Combine independent count subqueries into one round trip, preserving each count.
  labels=[(k,v) for k,v in MODELS.items() if k!='audit']
