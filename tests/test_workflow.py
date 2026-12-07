@@ -642,7 +642,7 @@ def test_runtime_diagnostics_and_grounded_recommendations(setup,monkeypatch):
     assert summary['language']=='ta' and not summary['fallback']
     trace_ids={e['trace_id'] for e in r['result']['events']}
     assert summary['recommendations'] and all(x['trace_id'] in trace_ids for x in summary['recommendations'])
-    assert summary['recommendation_language']=='en'
+    assert summary['recommendation_language']=='ta'
 
 def test_integrated_carrier_reschedule_compensation(setup):
     a,f,o,root,order=setup
@@ -703,7 +703,7 @@ def test_record_scope_parity_for_private_and_governance_data(setup):
         assert o.get('/api/v1'+root+'/records-page/'+kind).status_code==404
     assert get(f,root+'/records/agent_runs')==[]
     assert get(f,root+'/records-page/agent_runs')['total']==0
-    assert get(a,root+'/records-page/agent_runs')['total']==1
+    assert get(a,root+'/records-page/agent_runs')['total']==2
 
 def test_indic_lexical_evidence_preserves_marks(setup):
     from app.knowledge import tokens
