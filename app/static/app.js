@@ -245,7 +245,7 @@ async function render(){
    const users=await api(path('/team-members'));
    content.append(form([field('recipient_id','Recipient','text',{options:users.map(u=>({value:u.user_id,label:u.name+' · '+u.role}))}),field('title','Title'),field('message','Message')],'Send in-app notification',async d=>{await api(path('/notifications'),{...d,request_key:crypto.randomUUID()});await render()}));
   }
-  const items=await api(path('/notifications'));
+  const items=await api(path('/notifications?locale='+encodeURIComponent(uiLocale)));
   if(!items.length)content.append(node('p','No notifications.'));
   for(const n of items){
    let c=node('section',undefined,'plan');c.append(node('h2',n.title),node('p',n.message),node('p',n.read_at?'Read':'Unread','note'));
