@@ -61,7 +61,7 @@ Linux/macOS: use Python 3.12's `python3.12 -m venv .venv`, `.venv/bin/python`, `
 
 New installations use `.local/supplymind.db`. Existing installations with only the older root `supplymind.db` keep using that file. If both exist, the launcher stops without changing either: select the correct one using `powershell -NoProfile -File scripts/start-backend.ps1 -DatabaseFile supplymind.db` or `-DatabaseFile .local/supplymind.db`. The launcher migrates versioned databases without deleting records; an unversioned database made by earlier create-all instructions is reused only if it already contains all required tables and columns. Older incomplete schemas require a reviewed upgrade, not a reset. Back up before updating existing databases. Do not use the hosted Neon connection for local testing. For PostgreSQL features, create a dedicated local PostgreSQL database named `supplymind_local` with pgvector available and set `SUPPLYMIND_LOCAL_DATABASE_URL` privately in your terminal. Then run `scripts/start-backend.ps1 -UseLocalPostgres` (using PowerShell). Add `-EnableWorker` only with this local PostgreSQL configuration. `-EnableMcp` enables the scoped read-only endpoint. See [MCP guide](docs/MCP.md).
 
-The default agent routing is deterministic. For an already running compatible local inference service, set `LOCAL_MODEL_URL` (loopback only), `LOCAL_CHAT_MODEL`, and optionally `LOCAL_EMBEDDING_MODEL` (768 dimensions), then start the backend with `-EnableLocalModel`. Semantic indexing/retrieval requires PostgreSQL and pgvector. Actual inference availability is not guaranteed by these settings. SMTP is disabled by the local launcher; use only authorized, securely configured test email delivery when explicitly testing the separate integration.
+The default agent routing is deterministic. For an already running compatible local inference service, set `LOCAL_MODEL_URL` (loopback only), `LOCAL_CHAT_MODEL`, and optionally `LOCAL_EMBEDDING_MODEL` (768 dimensions), then start the backend with `-EnableLocalModel`. Semantic indexing/retrieval requires PostgreSQL and pgvector. Actual inference availability is not guaranteed by these settings. Account email is disabled by the local launcher. The backend supports optional TLS SMTP and HTTPS Resend delivery. Hosted AI is opt-in, may incur charges, and requires separate authorization to send workspace data. See the [operations runbook](docs/OPERATIONS.md).
 
 ## First-time business workflow
 
@@ -102,3 +102,11 @@ The browser suite starts its own servers and uses disposable data. Rebuild the f
 [Architecture](docs/ARCHITECTURE.md) · [Original requirements](docs/original-requirements.md) · [Tool audit](docs/TOOL_AUDIT.md) · [Implementation progress](docs/PROGRESS.md) · [Local review checklist](docs/LOCAL_REVIEW.md)
 
 The implementation includes governed purchase/receipt/cancellation workflows, single-order integrated procurement and transport optimization, digital twin snapshots, scoped tools and worker checkpointing. Full multilingual coverage, live model and embedding runtime, multi-order transport execution, verified email delivery, continuous worker operation and production security clearance are not established. CI success does not certify every workflow or production readiness.
+
+## Operating and recovery guides
+
+- [User and administrator guide](docs/USER_GUIDE.md)
+- [Deployment and recovery runbook](docs/OPERATIONS.md)
+- [Architecture and workflow diagrams](docs/ARCHITECTURE.md)
+
+The hosted model and email adapters have been added to source. Credentials, provider activation, recovery drills and production review are separate requirements.
