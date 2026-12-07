@@ -3,16 +3,19 @@
 No automatic financial actions. Explicit authenticated processing is supported
 on free hosting; a separately operated worker may be added later.
 """
-from fastapi import Depends
+from fastapi import Depends, Query
 from sqlalchemy import select
 from .db import *
 from .main import app,P,db,org_context,guard,lock_org,owned,output,audit,error,PLAN,MODELS,snapshot,fingerprint
 from .intelligence import copilot,CopilotInput,TEMPLATES,resume_graph
 from .main import tool_snapshot
+from .summaries import summary
+from .intelligence import LOCALES
 import time
 
 @app.post(P+'/workflow-jobs/enqueue')
-def enqueue(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+def enqueue(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function"),locale:str="en"):
+    if locale not in LOCALES:error(422,"Unsupported locale")
     guard(ctx,PLAN);oid=ctx[1].org_id;org=lock_org(s,oid)
     if not org.demo: error(403,'Demo organizations only')
     items=[]
@@ -28,7 +31,10 @@ def enqueue(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="functi
         prior=s.scalar(select(WorkflowJob).where(WorkflowJob.org_id==oid,WorkflowJob.order_id==order.id,WorkflowJob.workflow=='recovery',WorkflowJob.snapshot_hash==digest))
         if prior: continue
         row=WorkflowJob(org_id=oid,order_id=order.id,requested_by=ctx[0].id,workflow='recovery',status='QUEUED',snapshot_hash=digest)
-        s.add(row);s.flush();items.append(row.id)
+        s.add(row);s.flush()
+        # Persist locale in the existing AgentRun schema at enqueue time.
+        run=AgentRun(org_id=oid,order_id=order.id,user_id=ctx[0].id,request='Disruption event: analyze recovery options',locale=locale,status='RUNNING',result={'events':[],'next_index':0,'attempts':0,'manual_retries':0,'workflow':'recovery','selected_tools':TEMPLATES['recovery'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,order.id)),'analysis_fingerprint':digest,'mode':'checkpointed_deterministic_langgraph','external_commitments':False,'locale_requested':locale})
+        s.add(run);s.flush();row.run_id=run.id;items.append(row.id)
     audit(s,ctx,'workflow.enqueued',{'ids':items});return {'queued':items,'external_commitments':False}
 def job_context(job,ctx,s):
     oid=ctx[1].org_id
@@ -44,7 +50,7 @@ def job_progress(job,s):
     run=s.get(AgentRun,job.run_id) if job.run_id else None
     checkpoint=run.result if run and run.org_id==job.org_id else {}
     total=len(TEMPLATES[job.workflow])
-    return {**output(job),'steps_completed':checkpoint.get('next_index',0),'steps_total':total,'attempts':checkpoint.get('attempts',0),'manual_retries':checkpoint.get('manual_retries',0),'next_attempt_at':checkpoint.get('next_attempt_at'),'last_error_type':checkpoint.get('last_error'),'failed_tool':checkpoint.get('failed_tool'),'last_failure_at':checkpoint.get('last_failure_at'),'events':[{'tool':e['tool'],'agent':e['agent'],'duration_ms':e['duration_ms'],'trace_id':e['trace_id']} for e in checkpoint.get('events',[])],'external_commitments':False}
+    return {**output(job),'locale':run.locale if run and run.org_id==job.org_id else 'en','localized_summary':checkpoint.get('localized_summary'),'steps_completed':checkpoint.get('next_index',0),'steps_total':total,'attempts':checkpoint.get('attempts',0),'manual_retries':checkpoint.get('manual_retries',0),'next_attempt_at':checkpoint.get('next_attempt_at'),'last_error_type':checkpoint.get('last_error'),'failed_tool':checkpoint.get('failed_tool'),'last_failure_at':checkpoint.get('last_failure_at'),'events':[{'tool':e['tool'],'agent':e['agent'],'duration_ms':e['duration_ms'],'trace_id':e['trace_id']} for e in checkpoint.get('events',[])],'external_commitments':False}
 
 def stale(job,run):
     job.status='STALE';job.completed_at=now()
@@ -78,6 +84,8 @@ def advance(job,ctx,s):
         checkpoint.update({'events':events,'next_index':index,'attempts':0,'analysis_fingerprint':full,'native_checkpoint':native,'mode':'native_checkpointed_langgraph'})
         checkpoint.pop('last_error',None);checkpoint.pop('failed_tool',None);checkpoint.pop('last_failure_at',None);checkpoint.pop('next_attempt_at',None)
         if index==len(selected):
+            localized=summary(run.locale,events,[])
+            checkpoint.update({'locale_requested':run.locale,'localized_summary':localized,'localized_summary_available':not localized['fallback']})
             run.status='COMPLETED';job.status='COMPLETED';job.completed_at=now()
         audit(s,ctx,'workflow.step_completed',{'job_id':job.id,'index':index,'tool':selected[index-1]})
     except Exception as exc:
@@ -156,13 +164,14 @@ def drain(job_id:str,ctx=Depends(org_context,scope="function"),s=Depends(db,scop
     return result
 
 @app.post(P+'/workflow-events/process')
-def events(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+def events(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function"),locale:str="en"):
+    if locale not in LOCALES:error(422,"Unsupported locale")
     guard(ctx,PLAN);oid=ctx[1].org_id;lock_org(s,oid)
     pending=s.scalars(select(DomainEvent).where(DomainEvent.org_id==oid,DomainEvent.status=='PENDING').order_by(DomainEvent.created_at,DomainEvent.id).limit(100)).all()
     if not pending:return {'events_processed':0,'queued':[]}
     from .operations import detect
     incidents=detect(ctx,s)
-    result=enqueue(ctx,s)
+    result=enqueue(ctx,s,locale)
     result['new_disruptions']=incidents['created']
     from .monitoring import refresh
     result['monitoring']=refresh(s,ctx)
