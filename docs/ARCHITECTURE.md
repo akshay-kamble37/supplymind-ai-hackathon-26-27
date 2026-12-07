@@ -73,9 +73,9 @@ flowchart TD
 
 ## Operating controls
 
-Create and edit products, warehouses, suppliers and customers before recording stock, quotations and orders. Use the Overview metrics to identify open work. Planning supports deterministic evidence workflows and optional local-model routing. The separate integrated-planning tool compares procurement and configured transportation candidates; those candidates are analytical and not directly executable through existing recovery approval.
+Create and edit products, warehouses, suppliers and customers before recording stock, quotations and orders. Use the Overview metrics to identify open work. Planning supports deterministic evidence workflows and optional local or explicitly opted-in hosted model routing. The separate integrated-planning tool compares procurement and configured transportation candidates; those candidates are analytical and not directly executable through existing recovery approval.
 
-Use Settings for staff access, business policies, scoped credentials and audit. Never expose passwords, database URLs or bearer tokens. In-app notifications are supported; real SMTP delivery requires an eligible authorized configuration. Use non-sensitive records until security review is complete.
+Use Settings for staff access, business policies, scoped credentials and audit. Never expose passwords, database URLs or bearer tokens. In-app notifications are supported; SMTP or HTTPS Resend delivery requires an eligible authorized configuration. Use non-sensitive records until security review is complete.
 
 ### Runtime dependencies and failure handling
 
@@ -83,11 +83,17 @@ Use Settings for staff access, business policies, scoped credentials and audit. 
 - Local inference: optional loopback-only model service. A model must actually be installed, started and verified; fallback routing is deterministic.
 - Worker: standalone opt-in worker or co-located PostgreSQL web worker. A free web service may sleep and therefore cannot guarantee uninterrupted processing. Jobs persist between restarts.
 - MCP: optional scoped read-only transport. See MCP.md. No public write tool exposure.
-- SMTP: optional credentialed SSL service; keep disabled until delivery and verification are tested.
+- Email: optional TLS SMTP or HTTPS Resend adapter. Shared startup validation prevents inconsistent mandatory verification settings.
+- Hosted AI: optional fixed HTTPS OpenAI endpoint; explicit provider and data-processing opt-in required. Embedding identities distinguish local and hosted models, with 768-dimensional validation. Model outputs never authorize writes.
+- Observability: request IDs, sanitized error codes, process-local pool and worker diagnostics, and recorded agent delegation decisions.
 - Security: production startup guard remains. The Google Safe Browsing warning must be independently investigated and resolved before distributing the flagged URL.
 
 ### Release and rollback
 
-Verify the GitHub commit, CI jobs, Render health, Vercel deployment and asset version. Run browser checks on disposable data. Roll back to a known compatible application commit only when its expected schema revision matches the database; prefer a forward correction for additive schema changes. Do not run a destructive database downgrade against live records. Use provider-managed backup/restore procedures and test restoration in an authorized isolated environment. Never report a provider connection, security clearance or final release without direct evidence.
+Verify the GitHub commit, CI jobs, Render health, Vercel deployment and asset version. Run browser checks on disposable data. Roll back to a known compatible application commit only when its expected schema revision matches the database; prefer a forward correction for additive schema changes. Do not run a destructive database downgrade against live records. Use provider-managed backups or the guarded repository backup utility. See [Operations](OPERATIONS.md) for isolated restoration and recovery-drill procedures. Never report a provider connection, security clearance or final release without direct evidence.
 
 See TOOL_AUDIT.md for mandatory tool coverage and current semantic limitations, PROGRESS.md for implementation evidence, and original-requirements.md for the original scope.
+
+## Related guides
+
+[User and administrator guide](USER_GUIDE.md) · [Operations runbook](OPERATIONS.md)
