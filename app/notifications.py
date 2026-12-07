@@ -1,10 +1,39 @@
 """Authenticated recipient-specific notification routes."""
-from fastapi import Depends
+from fastapi import Depends, Query
 from pydantic import Field
 from sqlalchemy import select
 from .db import *
 from .main import app,P,db,org_context,guard,lock_org,error,audit,output,Schema
 from .notification_service import deliver
+
+
+# Render only system-generated text; retain original persisted content and manual messages.
+NOTIFICATION_LABELS={
+ 'hi':('अनुमोदन आवश्यक','एक आंतरिक अनुरोध आपके निर्णय की प्रतीक्षा में है।','कार्यप्रवाह की स्थिति बदली','नई स्थिति: {status}।'),
+ 'mr':('मंजुरी आवश्यक','एक अंतर्गत विनंती आपल्या निर्णयाच्या प्रतीक्षेत आहे.','कार्यप्रवाहाची स्थिती बदलली','नवीन स्थिती: {status}.'),
+ 'bn':('অনুমোদন প্রয়োজন','একটি অভ্যন্তরীণ অনুরোধ আপনার সিদ্ধান্তের অপেক্ষায় আছে।','কর্মপ্রবাহের অবস্থা পরিবর্তিত হয়েছে','নতুন অবস্থা: {status}।'),
+ 'gu':('મંજૂરી જરૂરી','એક આંતરિક વિનંતી તમારા નિર્ણયની રાહ જોઈ રહી છે.','કાર્યપ્રવાહની સ્થિતિ બદલાઈ','નવી સ્થિતિ: {status}.'),
+ 'ta':('ஒப்புதல் தேவை','ஒரு உள் கோரிக்கை உங்கள் முடிவுக்காக காத்திருக்கிறது.','பணிப்பாய்வு நிலை மாறியுள்ளது','புதிய நிலை: {status}.'),
+ 'te':('ఆమోదం అవసరం','ఒక అంతర్గత అభ్యర్థన మీ నిర్ణయం కోసం వేచి ఉంది.','కార్యప్రవాహ స్థితి మారింది','కొత్త స్థితి: {status}.'),
+ 'kn':('ಅನುಮೋದನೆ ಅಗತ್ಯ','ಒಂದು ಆಂತರಿಕ ವಿನಂತಿ ನಿಮ್ಮ ನಿರ್ಧಾರಕ್ಕಾಗಿ ಕಾಯುತ್ತಿದೆ.','ಕಾರ್ಯಪ್ರವಾಹದ ಸ್ಥಿತಿ ಬದಲಾಗಿದೆ','ಹೊಸ ಸ್ಥಿತಿ: {status}.'),
+ 'ml':('അംഗീകാരം ആവശ്യമാണ്','ഒരു ആഭ്യന്തര അഭ്യർത്ഥന നിങ്ങളുടെ തീരുമാനത്തിനായി കാത്തിരിക്കുന്നു.','പ്രവർത്തനത്തിന്റെ നില മാറി','പുതിയ നില: {status}.'),
+ 'pa':('ਮਨਜ਼ੂਰੀ ਲੋੜੀਂਦੀ ਹੈ','ਇੱਕ ਅੰਦਰੂਨੀ ਬੇਨਤੀ ਤੁਹਾਡੇ ਫ਼ੈਸਲੇ ਦੀ ਉਡੀਕ ਕਰ ਰਹੀ ਹੈ।','ਕਾਰਜ ਦੀ ਸਥਿਤੀ ਬਦਲੀ','ਨਵੀਂ ਸਥਿਤੀ: {status}।'),
+ 'ur':('منظوری درکار ہے','ایک داخلی درخواست آپ کے فیصلے کی منتظر ہے۔','عمل کی حالت تبدیل ہوئی','نئی حالت: {status}۔'),
+}
+def localized_notification(n,locale):
+    record=output(n)
+    labels=NOTIFICATION_LABELS.get(locale)
+    if not labels or n.kind not in ('APPROVAL_REQUEST','STATUS_CHANGE'):
+        return record
+    record['original_title']=n.title
+    record['original_message']=n.message
+    if n.kind=='APPROVAL_REQUEST':
+        record['title'],record['message']=labels[:2]
+    else:
+        status=n.request_key.rsplit(':',1)[-1]
+        record['title']=labels[2]
+        record['message']=labels[3].format(status=status)
+    return record
 
 class NotificationInput(Schema):
     recipient_id:str=Field(min_length=1,max_length=36)
@@ -12,10 +41,10 @@ class NotificationInput(Schema):
     message:str=Field(min_length=1,max_length=1000)
     request_key:str=Field(min_length=8,max_length=80)
 @app.get(P+'/notifications')
-def notifications(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+def notifications(locale:str=Query('en',max_length=8),limit:int=Query(200,ge=1,le=200),offset:int=Query(0,ge=0,le=100000),ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     oid=ctx[1].org_id
-    records=s.scalars(select(Notification).where(Notification.org_id==oid,Notification.recipient_id==ctx[0].id).order_by(Notification.created_at.desc(),Notification.id).limit(200)).all()
-    return [output(n) for n in records]
+    records=s.scalars(select(Notification).where(Notification.org_id==oid,Notification.recipient_id==ctx[0].id).order_by(Notification.created_at.desc(),Notification.id).offset(offset).limit(limit)).all()
+    return [localized_notification(n,locale) for n in records]
 @app.get(P+'/team-members')
 def members(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'})
