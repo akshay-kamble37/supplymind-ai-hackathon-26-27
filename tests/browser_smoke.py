@@ -48,11 +48,16 @@ def browser_flow(browser,url,tag):
     expect(page.get_by_role('heading',name='Set up your workspace')).to_be_visible(timeout=20000)
     page.get_by_text('Create an organization',exact=True).click()
     fill_form(page,'Create organization',{'Name':'Local operations '+tag,'Budget (₹)' if tag=='render' else 'Budget ₹':'500000'})
-    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(8,timeout=20000)
+    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(11,timeout=20000)
     wait_ui(page)
     expect(page.get_by_text('Open orders',exact=True)).to_be_visible()
     assert not page.get_by_role('button',name=re.compile('Load .* (example|dataset)',re.I)).count()
-    nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    expect(page.locator('.workflow-guide')).to_be_visible()
+    expect(page.locator('.workflow-links button')).to_have_count(19)
+    page.locator('.workflow-links').get_by_role('button',name='3. Create product',exact=True).click()
+    wait_ui(page)
+    expect(page.get_by_role('heading',name='Product catalog',exact=True)).to_be_visible()
+    nav(page,'Master data');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
     fill_form(page,'Create warehouse',{'Warehouse name':'North distribution center'})
     expect(page.get_by_role('heading',name='North distribution center')).to_be_visible(timeout=20000)
@@ -64,25 +69,26 @@ def browser_flow(browser,url,tag):
     fill_form(page,'Add product' if tag=='render' else 'Create product',{'Name' if tag=='render' else 'Product name':'Test component','SKU':'LOCAL-001'})
     expect(page.get_by_role('cell',name='Test component',exact=True)).to_be_visible(timeout=20000)
     wait_ui(page)
+    page.get_by_text('Search and filter records',exact=True).click()
     search=page.get_by_label('Search records',exact=True)
     search.fill('Test component')
     page.get_by_role('button',name='Apply filters',exact=True).click()
     wait_ui(page)
     expect(page.get_by_role('cell',name='Test component',exact=True)).to_be_visible()
-    tab(page,'Stock overview');wait_ui(page)
+    nav(page,'Inventory');wait_ui(page);tab(page,'Stock overview');wait_ui(page)
     stock=page.locator('form').filter(has=page.get_by_role('button',name='Record stock' if tag=='render' else 'Save stock',exact=True)).first
     stock.get_by_label('Product',exact=True).select_option(label='Test component')
     stock.get_by_label('Warehouse',exact=True).select_option(label='North logistics center')
     stock.get_by_label('Total quantity' if tag=='render' else 'Quantity',exact=True).fill('120')
     stock.get_by_role('button',name='Record stock' if tag=='render' else 'Save stock',exact=True).click()
     expect(page.get_by_role('row').filter(has=page.get_by_role('cell',name='Test component',exact=True)).get_by_role('cell',name='120',exact=True).first).to_be_visible(timeout=20000)
-    wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    wait_ui(page);nav(page,'Master data');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
     # Existing account must sign in after logout, and in a fresh browser context.
     page.get_by_role('button',name='Sign out',exact=True).click()
     expect(page.get_by_role('button',name='Sign in',exact=True)).to_be_visible(timeout=20000)
     fill_form(page,'Sign in',{'Email':tag+'@example.test','Password':'local-test-password-12345'})
-    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(8,timeout=20000)
+    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(11,timeout=20000)
     wait_ui(page)
     context.close()
     context=browser.new_context(viewport={'width':1440,'height':900})
@@ -91,8 +97,8 @@ def browser_flow(browser,url,tag):
     page.on('response',lambda response:http_errors.append((response.status,response.url)) if '/api/v1/' in response.url and response.status>=400 and '/auth/me' not in response.url else None)
     page.goto(url,wait_until='networkidle')
     fill_form(page,'Sign in',{'Email':tag+'@example.test','Password':'local-test-password-12345'})
-    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(8,timeout=20000)
-    wait_ui(page);nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(11,timeout=20000)
+    wait_ui(page);nav(page,'Master data');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_role('heading',name='North logistics center')).to_be_visible(timeout=20000)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
     nav(page,'Logistics');wait_ui(page);tab(page,'Route planning');wait_ui(page)
@@ -104,7 +110,7 @@ def browser_flow(browser,url,tag):
     wait_ui(page)
     # Visit every exposed contextual page, checking navigation and API errors.
     visited=[]
-    for group in ('Overview','Orders','Inventory','Procurement','Logistics','Planning','Approvals','Settings'):
+    for group in ('Overview','Getting started','Master data','Inventory','Orders','Procurement','AI planning','Approvals','Logistics','Analytics','Administration'):
         nav(page,group);wait_ui(page)
         tabs=page.locator('[aria-label="Section pages"] button')
         names=tabs.all_text_contents()
@@ -113,14 +119,14 @@ def browser_flow(browser,url,tag):
             expect(page.get_by_role('heading',level=1)).to_have_text(name.strip(),timeout=15000)
             visited.append(name.strip())
     page.set_viewport_size({'width':390,'height':844})
-    nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    nav(page,'Master data');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
     for selector in ('nav[aria-label="Main navigation"]','[aria-label="Section pages"]','h1:visible'):
         box=page.locator(selector).first.bounding_box()
         assert box and box['x']>=-3 and box['x']+box['width']<=393, f'Mobile element exceeds viewport: {selector}'
     assert not errors,errors
     assert not http_errors,http_errors
-    print(f'{tag}: PASS — registration, existing-account re-login, organization, 8 groups, warehouse create/edit, stock, {len(visited)} contextual pages, mobile layout',flush=True)
+    print(f'{tag}: PASS — registration, existing-account re-login, organization, 11 groups, warehouse create/edit, stock, {len(visited)} contextual pages, mobile layout',flush=True)
     context.close()
 
 def main():
