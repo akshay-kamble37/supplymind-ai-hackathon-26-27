@@ -89,6 +89,101 @@ def resume_graph(selected,snap,thread_id,saved=None,previous=None):
   state=graph.invoke(None,config=config)
   if graph.get_state(config).next:raise RuntimeError('Graph did not complete')
  return state['events'],saver.export()
+
+@app.post(P + '/agent-team')
+def agent_team(
+    data: CopilotInput,
+    ctx=Depends(org_context, scope="function"),
+    s=Depends(db, scope="function"),
+):
+    if data.locale not in LOCALES:
+        error(422, 'Unsupported locale')
+
+    oid = ctx[1].org_id
+
+    lock_org(s, oid)
+
+    owned(s, Order, data.order_id, oid)
+
+    # Obtain a tenant-scoped business snapshot.
+    snap = tool_snapshot(s, oid, data.order_id)
+
+    from .agent_team import run_agent_team
+
+    from .summaries import summary
+
+    try:
+        result = run_agent_team(
+            message=data.message,
+            snapshot=snap,
+            workflow=data.workflow,
+        )
+
+        localized = summary(
+            data.locale,
+            result['events'],
+            [],
+        )
+
+        selected_tools = list(dict.fromkeys(
+            event['tool']
+            for event in result['events']
+            if event['status'] == 'COMPLETED'
+        ))
+
+        result.update({
+            'workflow': data.workflow,
+            'selected_tools': selected_tools,
+            'snapshot_fingerprint': fingerprint(
+                snapshot(s, oid, data.order_id)
+            ),
+            'locale_requested': data.locale,
+            'localized_summary': localized,
+            'summary': {
+                'status': 'COMPLETED',
+                'agents_completed': len(result['agent_outputs']),
+                'tools_completed': len(result['events']),
+                'workflow': data.workflow,
+            },
+        })
+
+        run_status = 'COMPLETED'
+
+    except Exception as exc:
+
+        result = {
+            'error': 'Agent workflow could not complete.',
+            'error_type': type(exc).__name__,
+            'external_commitments': False,
+        }
+
+        run_status = 'FAILED'
+
+    run = AgentRun(
+        org_id=oid,
+        order_id=data.order_id,
+        user_id=ctx[0].id,
+        request=data.message,
+        locale=data.locale,
+        status=run_status,
+        result=result,
+    )
+
+    s.add(run)
+    s.flush()
+
+    audit(
+        s,
+        ctx,
+        'agent.team_run',
+        {
+            'run_id': run.id,
+            'status': run.status,
+        },
+    )
+
+    return output(run)
+
 @app.post(P+'/copilot')
 def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
  return analyze(data,ctx,s,[])
