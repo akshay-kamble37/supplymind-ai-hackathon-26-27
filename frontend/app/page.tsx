@@ -2104,7 +2104,9 @@ export default function Home() {
   } else if (page === "copilot") {
     const selectedOrder =
       isRecord(result) && typeof result.order_id === "string"
-        ? (lookup.orders ?? []).find((o) => String(o.id) === result.order_id) ?? null
+        ? ((lookup.orders ?? []).find(
+            (o) => String(o.id) === result.order_id,
+          ) ?? null)
         : null;
     const canRequestApproval =
       isRecord(result) &&
