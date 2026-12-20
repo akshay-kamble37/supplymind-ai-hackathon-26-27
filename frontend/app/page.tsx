@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import { locales, t, translated, localeStatus, ui } from "./locales";
+import { PlanningAssistantDashboard } from "./planning/PlanningDashboard";
+import { PlanningForm } from "./planning/PlanningForm";
 type Row = Record<string, unknown>;
 type Org = { id: string; name: string; role: string };
 type Me = { id: string; name: string; organizations: Org[] };
@@ -813,77 +815,7 @@ function PortfolioPanel({
   );
 }
 function AnalysisEvidence({ run }: { run: Row }) {
-  const result = isRecord(run.result) ? run.result : {};
-  const summary = isRecord(result.localized_summary)
-    ? result.localized_summary
-    : null;
-  return (
-    <article className="panel">
-      <h3>Analysis {human(text(run.status).toLowerCase())}</h3>
-      {summary && (
-        <>
-          <p lang={String(summary.language)}>{text(summary.text)}</p>
-          {Boolean(summary.fallback) && (
-            <p className="muted">
-              Requested language is not yet translated; English summary shown.
-            </p>
-          )}
-          {Array.isArray(summary.recommendations) &&
-            summary.recommendations.filter(isRecord).map((r) => (
-              <section
-                className="trace-row"
-                key={String(r.code) + String(r.trace_id)}
-              >
-                <p>{text(r.text)}</p>
-                <p className="muted">
-                  Evidence: {text(r.tool)} · {String(r.trace_id).slice(0, 8)}
-                </p>
-              </section>
-            ))}
-        </>
-      )}
-      {Array.isArray(result.delegation_decisions) &&
-        result.delegation_decisions.length > 0 && (
-          <section className="trace-row">
-            <h4>Agent delegation decisions</h4>
-            <ol>
-              {result.delegation_decisions.filter(isRecord).map((d, i) => (
-                <li key={i}>
-                  <strong>{human(text(d.tool))}</strong>
-                  <p>{text(d.reason)}</p>
-                  <p className="muted">
-                    Source trace: {text(d.source_trace_id)}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-      {typeof result.error === "string" && <p>{result.error}</p>}
-      {Array.isArray(result.events) &&
-        result.events.filter(isRecord).map((e) => (
-          <section className="trace-row" key={String(e.trace_id)}>
-            <h4>
-              {text(e.agent)} · {human(text(e.tool))}
-            </h4>
-            <p className="muted">
-              {Math.round(Number(e.duration_ms))} ms · Trace{" "}
-              {String(e.trace_id).slice(0, 8)}
-            </p>
-            <Evidence data={e.result} />
-          </section>
-        ))}
-      {Array.isArray(result.knowledge_evidence) &&
-        result.knowledge_evidence.filter(isRecord).map((d) => (
-          <section className="trace-row" key={String(d.id)}>
-            <h4>
-              {text(d.title)} · evidence {Number(d.sequence) + 1}
-            </h4>
-            <p>{text(d.content)}</p>
-          </section>
-        ))}
-    </article>
-  );
+  return <PlanningAssistantDashboard key={String(run.id ?? "")} run={run} />;
 }
 function Network({ data }: { data: Row }) {
   const [selected, setSelected] = useState("");
@@ -2170,43 +2102,39 @@ export default function Home() {
       </>
     );
   } else if (page === "copilot") {
+    const selectedOrder =
+      isRecord(result) && typeof result.order_id === "string"
+        ? (lookup.orders ?? []).find((o) => String(o.id) === result.order_id) ?? null
+        : null;
+    const canRequestApproval =
+      isRecord(result) &&
+      result.status === "COMPLETED" &&
+      planning &&
+      isRecord(result.result) &&
+      result.result.workflow === "recovery";
     body = (
       <>
-        {form(
-          [
-            select("order_id", "Order", "orders", "customer"),
-            {
-              key: "workflow",
-              label: "Workflow",
-              options: [
-                "auto",
-                "recovery",
-                "inventory",
-                "procurement",
-                "logistics",
-                "resilience",
-                "governance",
-                "simulation",
-              ].map((v) => ({ value: v, label: v })),
-            },
-            field("message", "Business context", "textarea"),
-          ],
-          "Run evidence workflow",
-          "/copilot",
-          (d) => ({ ...d, locale }),
-        )}
+        <PlanningForm
+          orders={lookup.orders ?? []}
+          busy={busy}
+          locale={locale}
+          onSubmit={(payload) => mutate("/copilot", payload)}
+        />
         {isRecord(result) && isRecord(result.result) && (
-          <AnalysisEvidence run={result} />
-        )}{" "}
-        {isRecord(result) &&
-          result.status === "COMPLETED" &&
-          planning &&
-          isRecord(result.result) &&
-          result.result.workflow === "recovery" &&
-          action(
-            "Request recovery approval",
-            "/agent-runs/" + result.id + "/request-approval",
-          )}
+          <PlanningAssistantDashboard
+            key={String(result.id ?? "")}
+            run={result}
+            selectedOrder={selectedOrder}
+            approvalAction={
+              canRequestApproval
+                ? action(
+                    "Request recovery approval",
+                    "/agent-runs/" + result.id + "/request-approval",
+                  )
+                : undefined
+            }
+          />
+        )}
       </>
     );
   } else if (page === "plans") {
