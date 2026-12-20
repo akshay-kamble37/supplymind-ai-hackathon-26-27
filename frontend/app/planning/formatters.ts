@@ -73,6 +73,25 @@ export function formatInrRupees(rupees: unknown, locale?: string): string {
   return formatInrAmount(numeric, locale);
 }
 
+const PAISE_UNIT_PATTERN =
+  /(?<![₹\d.,])(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d+))?\s*(?:paise|paisa|पैसे|पैशांचा|पैशांचो|पैसाको|पैसाक|पैसामितं|ਪੈਸੇ|পয়সা|পইচাৰ|પૈસા|பைசா|పైసల|ಪೈಸೆಯ|പൈസയുടെ|پیسے|پئسن|ପଇସାର)(?=$|[\s.,;:!?()[\]{}"'।])/gi;
+
+/**
+ * Replace inline monetary values explicitly labeled in paise (e.g. "1800000 paise")
+ * with formatted INR (e.g. "₹18,000") using `formatInrFromPaise`.
+ * Already-formatted rupee values (e.g. "₹18,000") are never divided by 100.
+ */
+export function formatPaiseInText(value: string, locale?: string): string {
+  if (!value) return value;
+  return value.replace(PAISE_UNIT_PATTERN, (match, whole: string, frac: string | undefined, offset: number) => {
+    const prefix = value.slice(Math.max(0, offset - 6), offset);
+    if (/(?:₹\s*|INR\s+|Rs\.?\s*)$/i.test(prefix)) return match;
+    const normalized = `${whole.replaceAll(",", "")}${frac ? `.${frac}` : ""}`;
+    const formatted = formatInrFromPaise(normalized, locale);
+    return formatted === "—" ? match : formatted;
+  });
+}
+
 export function formatNumber(value: unknown, locale?: string): string {
   const numeric = safeNumber(value);
   if (numeric === null) return "—";

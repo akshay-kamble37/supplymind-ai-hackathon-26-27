@@ -3,6 +3,7 @@ import {
   formatInrFromPaise,
   formatLabel,
   formatNumber,
+  formatPaiseInText,
   formatPercent,
   formatQuantity,
   isRecord,
@@ -802,7 +803,7 @@ export function getRecommendations(run: UnknownRecord): RecommendationItem[] {
       pushUnique({
         id: `${code}-${safeText(r.trace_id, String(items.length))}`,
         title: formatLabel(code),
-        explanation,
+        explanation: formatPaiseInText(explanation),
         evidenceTool: typeof r.tool === "string" ? r.tool : null,
         evidenceTraceId: typeof r.trace_id === "string" ? r.trace_id : null,
         priority,
@@ -819,7 +820,7 @@ export function getRecommendations(run: UnknownRecord): RecommendationItem[] {
       pushUnique({
         id: `report-${idx}`,
         title: "Manager recommendation",
-        explanation: action.trim(),
+        explanation: formatPaiseInText(action.trim()),
         evidenceTool: null,
         evidenceTraceId: null,
         priority: null,
@@ -836,7 +837,7 @@ export function getRecommendations(run: UnknownRecord): RecommendationItem[] {
       pushUnique({
         id: `agent-${agentKey}-${items.length}`,
         title: `${AGENT_DISPLAY_NAMES[agentKey as AgentKey] ?? formatLabel(agentKey)} recommendation`,
-        explanation: rec,
+        explanation: formatPaiseInText(rec),
         evidenceTool: null,
         evidenceTraceId: null,
         priority: null,
