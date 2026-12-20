@@ -90,6 +90,122 @@ def resume_graph(selected,snap,thread_id,saved=None,previous=None):
   if graph.get_state(config).next:raise RuntimeError('Graph did not complete')
  return state['events'],saver.export()
 
+def _failed_team_result(workflow, error_type, message='Agent workflow could not complete. No operational action executed.'):
+    return {
+        'error': message,
+        'error_type': error_type,
+        'mode': 'multi_agent_langgraph',
+        'workflow': workflow,
+        'execution_status': 'FAILED',
+        'selected_agents': [],
+        'agent_outputs': {},
+        'events': [],
+        'trace_ids': [],
+        'selected_tools': [],
+        'failed_tools': [],
+        'final_report': {
+            'executive_summary': message,
+            'recommended_actions': [],
+            'major_risks': ['Workflow execution failed; review logs before retrying.'],
+            'approval_required': True,
+            'mode': 'deterministic_fallback',
+        },
+        'external_commitments': False,
+        'external_commitment_status': 'NONE_EXECUTED',
+    }
+
+
+def _execute_agent_team(
+    data,
+    snap,
+    base_fingerprint,
+    knowledge_results=None,
+    retrieval_mode=None,
+    prior_turns_used=None,
+):
+    from .agent_team import run_agent_team
+    from .summaries import summary
+
+    docs = knowledge_results or []
+
+    result = run_agent_team(
+        message=data.message,
+        snapshot=snap,
+        workflow=data.workflow,
+    )
+
+    events = result.get('events', [])
+    completed_events = [e for e in events if e.get('status') == 'COMPLETED']
+    failed_events = [e for e in events if e.get('status') != 'COMPLETED']
+
+    agent_outputs = result.get('agent_outputs', {})
+    agents_completed = sum(1 for v in agent_outputs.values() if v.get('status') == 'COMPLETED')
+    agents_partial = sum(1 for v in agent_outputs.values() if v.get('status') == 'PARTIAL')
+    agents_failed = sum(1 for v in agent_outputs.values() if v.get('status') == 'FAILED')
+
+    execution_status = result.get('execution_status')
+    if execution_status not in ('COMPLETED', 'PARTIAL', 'FAILED'):
+        if not completed_events and failed_events:
+            execution_status = 'FAILED'
+        elif failed_events or agents_partial or agents_failed:
+            execution_status = 'PARTIAL'
+        elif completed_events:
+            execution_status = 'COMPLETED'
+        else:
+            execution_status = 'FAILED'
+
+    # Never report failed or unavailable tools in selected_tools or summary counts.
+    selected_tools = list(dict.fromkeys(e['tool'] for e in completed_events))
+    failed_tools = list(dict.fromkeys(e['tool'] for e in failed_events))
+    trace_ids = result.get('trace_ids') or [e['trace_id'] for e in events if e.get('trace_id')]
+
+    localized = summary(
+        data.locale,
+        completed_events,
+        docs,
+    )
+
+    selection_mode = result.get('selection_mode', 'explicit_workflow')
+
+    result.update({
+        'mode': result.get('mode', 'multi_agent_langgraph'),
+        'workflow': data.workflow,
+        'selection_mode': selection_mode,
+        'execution_status': execution_status,
+        'selected_tools': selected_tools,
+        'failed_tools': failed_tools,
+        'trace_ids': trace_ids,
+        'snapshot_fingerprint': base_fingerprint,
+        'external_commitments': False,
+        'external_commitment_status': 'NONE_EXECUTED',
+        'locale_requested': data.locale,
+        'localized_summary_available': not localized['fallback'],
+        'localized_summary': localized,
+        'summary': {
+            'status': execution_status,
+            'agents_completed': agents_completed,
+            'agents_partial': agents_partial,
+            'agents_failed': agents_failed,
+            'tools_completed': len(completed_events),
+            'tools_failed': len(failed_events),
+            'workflow': data.workflow,
+            'evidence_count': len(docs),
+        },
+        'request_interpretation': selection_mode,
+    })
+
+    if knowledge_results is not None:
+        result.update({
+            'delegation_decisions': [],
+            'knowledge_evidence': docs,
+            'retrieval_mode': retrieval_mode,
+            'knowledge_retrieved_before_selection': True,
+            'prior_turns_used': prior_turns_used or 0,
+        })
+
+    return result, execution_status
+
+
 @app.post(P + '/agent-team')
 def agent_team(
     data: CopilotInput,
@@ -107,56 +223,20 @@ def agent_team(
 
     # Obtain a tenant-scoped business snapshot.
     snap = tool_snapshot(s, oid, data.order_id)
-
-    from .agent_team import run_agent_team
-
-    from .summaries import summary
+    base_fingerprint = fingerprint(snapshot(s, oid, data.order_id))
 
     try:
-        result = run_agent_team(
-            message=data.message,
-            snapshot=snap,
-            workflow=data.workflow,
+        result, run_status = _execute_agent_team(
+            data=data,
+            snap=snap,
+            base_fingerprint=base_fingerprint,
         )
-
-        localized = summary(
-            data.locale,
-            result['events'],
-            [],
-        )
-
-        selected_tools = list(dict.fromkeys(
-            event['tool']
-            for event in result['events']
-            if event['status'] == 'COMPLETED'
-        ))
-
-        result.update({
-            'workflow': data.workflow,
-            'selected_tools': selected_tools,
-            'snapshot_fingerprint': fingerprint(
-                snapshot(s, oid, data.order_id)
-            ),
-            'locale_requested': data.locale,
-            'localized_summary': localized,
-            'summary': {
-                'status': 'COMPLETED',
-                'agents_completed': len(result['agent_outputs']),
-                'tools_completed': len(result['events']),
-                'workflow': data.workflow,
-            },
-        })
-
-        run_status = 'COMPLETED'
-
     except Exception as exc:
-
-        result = {
-            'error': 'Agent workflow could not complete.',
-            'error_type': type(exc).__name__,
-            'external_commitments': False,
-        }
-
+        result = _failed_team_result(
+            data.workflow,
+            type(exc).__name__,
+            'Agent workflow could not complete.',
+        )
         run_status = 'FAILED'
 
     run = AgentRun(
@@ -184,61 +264,72 @@ def agent_team(
 
     return output(run)
 
-@app.post(P+'/copilot')
-def copilot(data:CopilotInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
- return analyze(data,ctx,s,[])
-def analyze(data,ctx,s,history):
- if data.locale not in LOCALES: error(422,'Unsupported locale')
- oid=ctx[1].org_id;lock_org(s,oid);owned(s,Order,data.order_id,oid);snap=tool_snapshot(s,oid,data.order_id)
 
- from .knowledge import search,SearchInput
- evidence=search(SearchInput(query=data.message,semantic=False),ctx,s)
- retrieval_mode='lexical'
- if model_enabled() and embedding_model() and engine.dialect.name=='postgresql':
-  from fastapi import HTTPException
-  try:
-   evidence=search(SearchInput(query=data.message,hybrid=True),ctx,s);retrieval_mode='hybrid'
-  except HTTPException as exc:
-   if exc.status_code!=503:raise
-   retrieval_mode='lexical_fallback'
- # Structured workflow selection uses no external provider, and never grants permissions.
- workflow=select_workflow(data.message) if data.workflow=='auto' else data.workflow
- selected=TEMPLATES[workflow]
- selection_mode='keyword_router' if data.workflow=='auto' else 'explicit_template'
- if data.workflow=='auto' and model_enabled():
-  from .local_model import choose_tools
-  try:
-   selected=choose_tools(data.message,[{'name':x['name'],'description':x['description']} for x in metadata()],{'prior_turns':history,'retrieved_business_evidence':[{'title':d.get('title',''),'content':d.get('content','')[:1200]} for d in evidence['results'][:5]]});selection_mode='local_model'
-  except RuntimeError: selection_mode='keyword_fallback'
- run=AgentRun(org_id=oid,order_id=data.order_id,user_id=ctx[0].id,request=data.message,locale=data.locale,status='FAILED',result={})
- try:
-  events=run_graph(selected,snap)
-  if selection_mode=='local_model' and len(selected)<6:
-   from .local_model import follow_up
-   allowed=[{'name':x['name'],'description':x['description']} for x in metadata() if x['name'] not in selected]
-   try:
-    more=follow_up(data.message,allowed,events,history)[:6-len(selected)]
-    events.extend(run_graph(more,snap));selected=selected+more
-   except RuntimeError: selection_mode='local_model_partial'
-  delegation=[]
-  if (data.workflow=='auto' and selection_mode in ('keyword_router','keyword_fallback')) or data.workflow=='recovery':
-   delegation=evidence_followups(events,selected)
-   if data.workflow=='recovery':
-    source=next((e for e in events if e['tool']=='optimize_procurement'),None)
-    if source:
-     for name,reason in [('rank_recovery_plans','Compare recorded procurement alternatives'),('validate_constraints','Check recovery feasibility independently')]:
-      if name not in selected and all(d['tool']!=name for d in delegation):
-       delegation.append({'tool':name,'source_trace_id':source['trace_id'],'reason':reason})
-   more=[d['tool'] for d in delegation]
-   if more:events.extend(run_graph(more,snap));selected=selected+more
-  from .summaries import summary
-  localized=summary(data.locale,events,evidence['results'])
-  run.status='COMPLETED'
-  run.result={'events':events,'mode':'deterministic_langgraph','workflow':workflow,'selection_mode':selection_mode,'selected_tools':selected,'delegation_decisions':delegation,'knowledge_evidence':evidence['results'],'snapshot_fingerprint':fingerprint(snapshot(s,oid,data.order_id)),'external_commitments':False,'locale_requested':data.locale,'localized_summary_available':not localized['fallback'],'localized_summary':localized,'retrieval_mode':retrieval_mode,'knowledge_retrieved_before_selection':True,'prior_turns_used':len(history),'summary':{'status':'COMPLETED','tools_completed':len(events),'workflow':workflow,'evidence_count':len(evidence['results'])},'request_interpretation':selection_mode}
- except Exception as exc:
-  # Never return internal exception text or sensitive data.
-  run.result={'error':'Workflow could not complete. No operational action executed.','error_type':type(exc).__name__,'external_commitments':False}
- s.add(run);s.flush();audit(s,ctx,'agent.run',{'run_id':run.id,'status':run.status});return output(run)
+@app.post(P + '/copilot')
+def copilot(
+    data: CopilotInput,
+    ctx=Depends(org_context, scope="function"),
+    s=Depends(db, scope="function"),
+):
+    return analyze(data, ctx, s, [])
+
+
+def analyze(data, ctx, s, history):
+    if data.locale not in LOCALES:
+        error(422, 'Unsupported locale')
+    oid = ctx[1].org_id
+    lock_org(s, oid)
+    owned(s, Order, data.order_id, oid)
+    snap = tool_snapshot(s, oid, data.order_id)
+    base_fingerprint = fingerprint(snapshot(s, oid, data.order_id))
+
+    from .knowledge import search, SearchInput
+    evidence = search(SearchInput(query=data.message, semantic=False), ctx, s)
+    retrieval_mode = 'lexical'
+    if model_enabled() and embedding_model() and engine.dialect.name == 'postgresql':
+        from fastapi import HTTPException
+        try:
+            evidence = search(SearchInput(query=data.message, hybrid=True), ctx, s)
+            retrieval_mode = 'hybrid'
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            retrieval_mode = 'lexical_fallback'
+
+    run = AgentRun(
+        org_id=oid,
+        order_id=data.order_id,
+        user_id=ctx[0].id,
+        request=data.message,
+        locale=data.locale,
+        status='FAILED',
+        result={},
+    )
+
+    try:
+        result, run_status = _execute_agent_team(
+            data=data,
+            snap=snap,
+            base_fingerprint=base_fingerprint,
+            knowledge_results=evidence['results'],
+            retrieval_mode=retrieval_mode,
+            prior_turns_used=len(history),
+        )
+        run.status = run_status
+        run.result = result
+    except Exception as exc:
+        # Never return internal exception text or sensitive data.
+        run.status = 'FAILED'
+        run.result = _failed_team_result(
+            data.workflow,
+            type(exc).__name__,
+            'Workflow could not complete. No operational action executed.',
+        )
+
+    s.add(run)
+    s.flush()
+    audit(s, ctx, 'agent.run', {'run_id': run.id, 'status': run.status})
+    return output(run)
 def simulate_events(snap):
  import simpy
  plan=optimize(snap);env=simpy.Environment();events=[]

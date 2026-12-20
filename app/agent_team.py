@@ -23,7 +23,7 @@ from typing import TypedDict
 from langgraph.graph import StateGraph, START, END
 
 from .tools import REGISTRY, run_read_tool
-from .local_model import chat_model, request as model_request
+from .local_model import enabled as model_enabled, chat_model, request as model_request
 
 
 # --------------------------------------------------
@@ -154,6 +154,7 @@ class TeamState(TypedDict):
     snapshot: dict
 
     selected_agents: list[str]
+    selection_mode: str
 
     events: list[dict]
     agent_outputs: dict
@@ -172,6 +173,9 @@ def ask_model(system_prompt, payload, timeout=8):
     Returns a Python dictionary.
     Returns None if model is unavailable or response is invalid.
     """
+
+    if not model_enabled():
+        return None
 
     model = chat_model()
 
@@ -226,15 +230,35 @@ def fallback_agent_selection(message):
 
     text = message.casefold()
 
+    if "recovery" in text or "recover" in text:
+        return AGENT_ORDER.copy()
+
     selected = []
 
     keywords = {
-        "inventory": ["stock", "inventory", "warehouse", "shortage"],
-        "procurement": ["supplier", "purchase", "procurement", "quotation"],
-        "logistics": ["delivery", "shipment", "transport", "carrier"],
-        "optimization": ["optimize", "minimum cost", "best plan"],
-        "risk": ["risk", "failure", "disruption", "scenario", "simulate"],
-        "validation": ["budget", "validate", "policy", "constraint"],
+        "inventory": [
+            "stock", "inventory", "warehouse", "shortage",
+            "भंडार", "साठा", "स्टॉक",
+        ],
+        "procurement": [
+            "supplier", "purchase", "procurement", "quote", "quotation",
+            "खरीद", "पुरवठादार",
+        ],
+        "logistics": [
+            "delivery", "shipment", "transport", "carrier",
+            "वाहतूक", "परिवहन",
+        ],
+        "optimization": [
+            "optimize", "minimum cost", "best plan",
+        ],
+        "risk": [
+            "risk", "failure", "disruption", "scenario", "simulate", "what if",
+            "जोखिम", "धोका", "परिदृश्य", "अनुकरण",
+        ],
+        "validation": [
+            "budget", "validate", "policy", "constraint", "approval",
+            "मंजूरी", "मान्यता",
+        ],
     }
 
     for agent, words in keywords.items():
@@ -259,10 +283,12 @@ def manager_agent(state):
 
     if workflow in WORKFLOW_AGENTS:
         return {
-            "selected_agents": WORKFLOW_AGENTS[workflow].copy()
+            "selected_agents": WORKFLOW_AGENTS[workflow].copy(),
+            "selection_mode": "explicit_workflow",
         }
 
     allowed = list(AGENT_ORDER)
+    model_configured = model_enabled() and bool(chat_model())
 
     answer = ask_model(
         """
@@ -304,13 +330,17 @@ def manager_agent(state):
                 selected.append("validation")
 
             return {
-                "selected_agents": selected
+                "selected_agents": selected,
+                "selection_mode": "llm_manager",
             }
 
     return {
         "selected_agents": fallback_agent_selection(
             state["message"]
-        )
+        ),
+        "selection_mode": (
+            "keyword_fallback" if model_configured else "keyword_router"
+        ),
     }
 
 
@@ -318,7 +348,7 @@ def manager_agent(state):
 # 6. SPECIALIST AGENT REASONING
 # --------------------------------------------------
 
-def reason_about_evidence(agent_key, events):
+def reason_about_evidence(agent_key, events, failed_events=None):
     """
     The LLM interprets evidence already returned by business tools.
 
@@ -326,10 +356,15 @@ def reason_about_evidence(agent_key, events):
     """
 
     agent = AGENT_CONFIG[agent_key]
+    failed_events = failed_events or []
 
     references = [
         event["trace_id"]
         for event in events
+    ]
+    failed_tools = [
+        event["tool"]
+        for event in failed_events
     ]
 
     answer = ask_model(
@@ -344,7 +379,7 @@ def reason_about_evidence(agent_key, events):
         Do not invent quantities, prices, suppliers, deadlines,
         stock values or other business facts.
 
-        If evidence is insufficient, explicitly say so.
+        If evidence is insufficient or tools failed, explicitly say so.
 
         Return JSON:
         {{
@@ -357,6 +392,14 @@ def reason_about_evidence(agent_key, events):
         """,
         {
             "evidence": events,
+            "failed_tools": [
+                {
+                    "tool": event["tool"],
+                    "trace_id": event["trace_id"],
+                    "error_type": event.get("error_type", "UnknownError"),
+                }
+                for event in failed_events
+            ],
         },
     )
 
@@ -389,7 +432,48 @@ def reason_about_evidence(agent_key, events):
                 "reasoning_mode": "llm_evidence_grounded",
             }
 
-    # Safe fallback
+    # Safe fallback that accurately reflects completed and failed checks.
+    if not events and failed_events:
+        return {
+            "summary": (
+                f"{agent['name']} could not complete any tool checks "
+                f"({len(failed_events)} failed)."
+            ),
+            "findings": [
+                f"Failed {len(failed_events)} business-tool checks: "
+                + ", ".join(failed_tools)
+                + "."
+            ],
+            "risks": [
+                "Missing evidence because all checks for this agent failed."
+            ],
+            "recommendations": [],
+            "evidence_refs": [],
+            "reasoning_mode": "deterministic_fallback",
+        }
+
+    if failed_events:
+        return {
+            "summary": (
+                f"{agent['name']} partially completed its evidence checks "
+                f"({len(events)} completed, {len(failed_events)} failed)."
+            ),
+            "findings": [
+                f"Completed {len(events)} business-tool checks.",
+                (
+                    f"Failed {len(failed_events)} business-tool checks: "
+                    + ", ".join(failed_tools)
+                    + "."
+                ),
+            ],
+            "risks": [
+                "Incomplete evidence due to failed tool checks; review before approval."
+            ],
+            "recommendations": [],
+            "evidence_refs": references,
+            "reasoning_mode": "deterministic_fallback",
+        }
+
     return {
         "summary": (
             f"{agent['name']} completed its available evidence checks."
@@ -426,8 +510,17 @@ def make_agent_node(agent_key):
 
         for tool_name in agent["tools"]:
 
-            # Do not allow unknown or unregistered tools.
+            # Validate tool availability; never execute unknown or unregistered tools.
             if tool_name not in REGISTRY:
+                agent_events.append({
+                    "trace_id": uuid.uuid4().hex,
+                    "agent": agent_key,
+                    "tool": tool_name,
+                    "duration_ms": 0.0,
+                    "status": "FAILED",
+                    "error_type": "ToolUnavailable",
+                    "result": {},
+                })
                 continue
 
             started = time.monotonic()
@@ -467,24 +560,44 @@ def make_agent_node(agent_key):
 
             agent_events.append(event)
 
+        completed_events = [
+            event
+            for event in agent_events
+            if event["status"] == "COMPLETED"
+        ]
+        failed_events = [
+            event
+            for event in agent_events
+            if event["status"] != "COMPLETED"
+        ]
+
+        if completed_events and not failed_events:
+            agent_status = "COMPLETED"
+        elif completed_events and failed_events:
+            agent_status = "PARTIAL"
+        else:
+            agent_status = "FAILED"
+
         analysis = reason_about_evidence(
             agent_key,
-            [
-                event
-                for event in agent_events
-                if event["status"] == "COMPLETED"
-            ],
+            completed_events,
+            failed_events,
         )
 
         agent_output = {
             "agent": agent["name"],
-            "status": (
-                "COMPLETED"
-                if any(e["status"] == "COMPLETED" for e in agent_events)
-                else "FAILED"
-            ),
+            "status": agent_status,
             "tools_executed": [
                 event["tool"] for event in agent_events
+            ],
+            "tools_completed": [
+                event["tool"] for event in completed_events
+            ],
+            "tools_failed": [
+                event["tool"] for event in failed_events
+            ],
+            "trace_ids": [
+                event["trace_id"] for event in agent_events
             ],
             "analysis": analysis,
         }
@@ -508,6 +621,18 @@ def make_agent_node(agent_key):
 def report_agent(state):
 
     outputs = state["agent_outputs"]
+    partial_agents = [
+        key for key, value in outputs.items()
+        if value.get("status") == "PARTIAL"
+    ]
+    failed_agents = [
+        key for key, value in outputs.items()
+        if value.get("status") == "FAILED"
+    ]
+    completed_agents = [
+        key for key, value in outputs.items()
+        if value.get("status") == "COMPLETED"
+    ]
 
     answer = ask_model(
         """
@@ -518,7 +643,7 @@ def report_agent(state):
 
         Use only supplied evidence.
         Do not invent numerical values.
-        Clearly identify missing evidence and risks.
+        Clearly identify missing evidence, failed checks and risks.
         Do not claim that any operation was executed.
 
         Return JSON:
@@ -531,7 +656,10 @@ def report_agent(state):
         """,
         {
             "request": state["message"],
+            "selected_agents": state["selected_agents"],
             "specialist_reports": outputs,
+            "partial_agents": partial_agents,
+            "failed_agents": failed_agents,
         },
     )
 
@@ -548,8 +676,39 @@ def report_agent(state):
             "executive_summary": answer["executive_summary"][:2500],
             "recommended_actions": answer["recommended_actions"][:10],
             "major_risks": answer["major_risks"][:10],
-            "approval_required": answer["approval_required"],
+            "approval_required": True,
             "mode": "llm_evidence_grounded",
+        }
+
+    elif not outputs or (not completed_agents and not partial_agents):
+        report = {
+            "executive_summary": (
+                "Specialist analysis failed. "
+                "No operational action was executed."
+            ),
+            "recommended_actions": [],
+            "major_risks": [
+                "All specialist agent checks failed; missing evidence prevents approval.",
+                "Business approval is required before execution.",
+            ],
+            "approval_required": True,
+            "mode": "deterministic_fallback",
+        }
+
+    elif partial_agents or failed_agents:
+        affected = ", ".join(partial_agents + failed_agents)
+        report = {
+            "executive_summary": (
+                "Specialist analysis partially completed. "
+                f"Review completed evidence and incomplete checks ({affected}) before deciding."
+            ),
+            "recommended_actions": [],
+            "major_risks": [
+                f"Incomplete or failed agent checks: {affected}.",
+                "Business approval is required before execution.",
+            ],
+            "approval_required": True,
+            "mode": "deterministic_fallback",
         }
 
     else:
@@ -612,11 +771,15 @@ def build_agent_team():
 
 def run_agent_team(message, snapshot, workflow="auto"):
 
+    if workflow != "auto" and workflow not in WORKFLOW_AGENTS:
+        raise ValueError(f"Unsupported workflow: {workflow}")
+
     initial_state = {
         "message": message,
         "workflow": workflow,
         "snapshot": snapshot,
         "selected_agents": [],
+        "selection_mode": "",
         "events": [],
         "agent_outputs": {},
         "final_report": {},
@@ -629,12 +792,51 @@ def run_agent_team(message, snapshot, workflow="auto"):
         },
     )
 
+    events = result["events"]
+    agent_outputs = result["agent_outputs"]
+    selected_agents = result["selected_agents"]
+
+    completed_events = [
+        event for event in events if event.get("status") == "COMPLETED"
+    ]
+    failed_events = [
+        event for event in events if event.get("status") != "COMPLETED"
+    ]
+    completed_agents = [
+        key for key, value in agent_outputs.items()
+        if value.get("status") == "COMPLETED"
+    ]
+    partial_agents = [
+        key for key, value in agent_outputs.items()
+        if value.get("status") == "PARTIAL"
+    ]
+    failed_agents = [
+        key for key, value in agent_outputs.items()
+        if value.get("status") == "FAILED"
+    ]
+
+    if not agent_outputs or (not completed_events and (failed_events or not events)):
+        execution_status = "FAILED"
+    elif (
+        failed_events
+        or partial_agents
+        or failed_agents
+        or len(completed_agents) < len(selected_agents)
+    ):
+        execution_status = "PARTIAL"
+    else:
+        execution_status = "COMPLETED"
+
     return {
         "mode": "multi_agent_langgraph",
         "workflow": workflow,
-        "selected_agents": result["selected_agents"],
-        "agent_outputs": result["agent_outputs"],
-        "events": result["events"],
+        "selection_mode": result["selection_mode"],
+        "execution_status": execution_status,
+        "selected_agents": selected_agents,
+        "agent_outputs": agent_outputs,
+        "events": events,
+        "trace_ids": [event["trace_id"] for event in events if event.get("trace_id")],
         "final_report": result["final_report"],
         "external_commitments": False,
+        "external_commitment_status": "NONE_EXECUTED",
     }
