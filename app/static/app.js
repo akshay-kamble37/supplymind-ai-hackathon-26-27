@@ -1797,111 +1797,256 @@ function schemaFields(action, lookup) {
   }
   return fields;
 }
+
 function analysisEvidence(run) {
-  const panel = node("section", undefined, "setup-card"),
-    result = run.result ?? {};
-  panel.append(node("h2", "Analysis " + pretty(run.status.toLowerCase())));
-  if (result.localized_summary) {
-    const p = node("p", result.localized_summary.text);
-    p.lang = result.localized_summary.language;
-    panel.append(p);
-    if (result.localized_summary.fallback)
-      panel.append(
+  const result = run.result ?? {};
+  const events = result.events ?? [];
+  const panel = node("section", undefined, "agent-report");
+
+  const findTool = (name) =>
+    events.find((event) => event.tool === name)?.result ?? {};
+
+  const optimization = findTool("optimize_procurement");
+  const inventory = findTool("detect_stock_shortage");
+  const finance = findTool("validate_budget");
+
+  const completed = run.status === "COMPLETED";
+  const summary = result.localized_summary;
+
+  // Header
+  const header = node("div", undefined, "agent-report-header");
+  const heading = node("div");
+
+  heading.append(
+    node("p", "SUPPLYMIND AI · AGENT EXECUTION", "agent-eyebrow"),
+    node("h2", "Agent Execution Report"),
+    node(
+      "p",
+      pretty(result.workflow ?? "agent workflow") +
+        " · " +
+        pretty(result.mode ?? "execution"),
+      "note",
+    ),
+  );
+
+  const status = node(
+    "span",
+    completed ? "Completed" : "Failed",
+    completed ? "agent-status success" : "agent-status failed",
+  );
+
+  header.append(heading, status);
+  panel.append(header);
+
+  // Summary
+  if (summary?.text) {
+    const summaryBox = node("section", undefined, "agent-summary");
+    summaryBox.append(node("h3", "Executive summary"), node("p", summary.text));
+
+    if (summary.fallback) {
+      summaryBox.append(
         node(
           "p",
-          "Requested language is not yet translated; English summary shown.",
+          "English fallback was used for the requested language.",
           "note",
         ),
       );
+    }
+
+    panel.append(summaryBox);
   }
-  for (const r of result.localized_summary?.recommendations ?? [])
-    panel.append(
-      node("p", r.text),
-      node("p", "Evidence: " + r.tool + " · " + r.trace_id.slice(0, 8), "note"),
+
+  // Metric cards
+  const metrics = [
+    {
+      label: "Tools completed",
+      value: result.summary?.tools_completed ?? events.length,
+    },
+    {
+      label: "Demand",
+      value: optimization.demand ?? "—",
+    },
+    {
+      label: "Allocated stock",
+      value: optimization.available_allocated ?? "—",
+    },
+    {
+      label: "Remaining shortage",
+      value:
+        optimization.unmet ??
+        optimization.shortage ??
+        inventory.shortage ??
+        "—",
+    },
+    {
+      label: "Procurement cost",
+      value:
+        optimization.procurement_cost_paise != null
+          ? rupee(optimization.procurement_cost_paise)
+          : "—",
+    },
+    {
+      label: "Available budget",
+      value:
+        finance.budget_available_paise != null
+          ? rupee(finance.budget_available_paise)
+          : "—",
+    },
+  ];
+
+  const metricGrid = node("div", undefined, "agent-metric-grid");
+
+  for (const metric of metrics) {
+    const card = node("div", undefined, "agent-metric-card");
+    card.append(node("p", metric.label), node("strong", String(metric.value)));
+    metricGrid.append(card);
+  }
+
+  panel.append(metricGrid);
+
+  // Tool execution timeline
+  const execution = node("section", undefined, "agent-execution");
+  execution.append(
+    node("h3", "Agent execution timeline"),
+    node("p", events.length + " tool execution records", "note"),
+  );
+
+  for (const event of events) {
+    const card = node("details", undefined, "agent-event");
+    const heading = node("summary", undefined, "agent-event-summary");
+    const identity = node("div", undefined, "agent-event-identity");
+
+    identity.append(
+      node("strong", event.agent ?? "Agent"),
+      node("span", pretty(event.tool ?? "unknown tool")),
     );
+
+    heading.append(
+      identity,
+      node("span", Math.round(event.duration_ms ?? 0) + " ms", "note"),
+    );
+
+    card.append(heading);
+
+    const body = node("div", undefined, "agent-event-body");
+    const trace = node(
+      "p",
+      "Trace ID: " + (event.trace_id ?? "Unavailable"),
+      "note",
+    );
+
+    body.append(trace);
+
+    const data = event.result ?? {};
+
+    for (const [key, value] of Object.entries(data)) {
+      if (key === "scope" || key === "reason") {
+        body.append(node("p", pretty(key) + ": " + String(value)));
+      } else if (Array.isArray(value)) {
+        const group = node("div", undefined, "agent-result-group");
+        group.append(
+          node("strong", pretty(key) + " (" + value.length + ")"),
+          evidence(value),
+        );
+        body.append(group);
+      } else if (value && typeof value === "object") {
+        const group = node("div", undefined, "agent-result-group");
+        group.append(node("strong", pretty(key)), evidence(value));
+        body.append(group);
+      } else {
+        const row = node("div", undefined, "agent-result-row");
+        row.append(
+          node("span", pretty(key)),
+          node("strong", display(key, value)),
+        );
+        body.append(row);
+      }
+    }
+
+    if (!Object.keys(data).length) {
+      body.append(node("p", "No result details returned.", "note"));
+    }
+
+    card.append(body);
+    execution.append(card);
+  }
+
+  panel.append(execution);
+
+  // Delegation decisions
   if (result.delegation_decisions?.length) {
-    const section = node("section", undefined, "trace-row"),
-      list = node("ol");
+    const section = node("section", undefined, "agent-section");
     section.append(node("h3", "Agent delegation decisions"));
-    for (const d of result.delegation_decisions) {
-      const item = node("li");
+
+    for (const decision of result.delegation_decisions) {
+      const item = node("div", undefined, "agent-decision");
       item.append(
-        node("strong", pretty(d.tool)),
-        node("p", d.reason),
-        node("p", "Source trace: " + d.source_trace_id, "note"),
+        node("strong", pretty(decision.tool)),
+        node("p", decision.reason),
+        node("p", "Source trace: " + decision.source_trace_id, "note"),
       );
-      list.append(item);
+      section.append(item);
     }
-    section.append(list);
+
     panel.append(section);
   }
-  if (result.error) panel.append(node("p", result.error));
-  for (const e of result.events ?? []) {
-    const section = node("section", undefined, "trace-row");
-    section.append(
-      node("h3", e.agent + " · " + pretty(e.tool)),
-      node(
-        "p",
-        Math.round(e.duration_ms) + " ms · Trace " + e.trace_id.slice(0, 8),
-        "note",
+
+  // Recommendations
+  if (summary?.recommendations?.length) {
+    const section = node("section", undefined, "agent-section");
+    section.append(node("h3", "Recommendations"));
+
+    for (const recommendation of summary.recommendations) {
+      const item = node("div", undefined, "agent-recommendation");
+      item.append(
+        node("p", recommendation.text),
+        node(
+          "p",
+          "Evidence: " +
+            recommendation.tool +
+            " · " +
+            (recommendation.trace_id ?? ""),
+          "note",
+        ),
+      );
+      section.append(item);
+    }
+
+    panel.append(section);
+  }
+
+  // Assumptions and limitations
+  const assumptions = [
+    ...new Set(
+      events.flatMap((event) =>
+        Array.isArray(event.result?.assumptions)
+          ? event.result.assumptions
+          : [],
       ),
-      evidence(e.result),
-    );
-    panel.append(section);
-  }
-  if (result.final_report) {
-    const report = node("section", undefined, "setup-card");
+    ),
+  ];
 
-    report.append(
-      node("h2", "SupplyMind AI Final Recommendation"),
-      node("p", result.final_report.executive_summary),
-    );
+  if (assumptions.length || result.knowledge_evidence?.length === 0) {
+    const section = node("section", undefined, "agent-section");
+    section.append(node("h3", "Evidence and limitations"));
 
-    for (const item of result.final_report.recommended_actions ?? []) {
-      report.append(node("p", "Recommendation: " + item));
+    if (result.knowledge_evidence?.length === 0) {
+      section.append(node("p", "No document evidence was retrieved.", "note"));
     }
 
-    for (const item of result.final_report.major_risks ?? []) {
-      report.append(node("p", "Risk: " + item));
-    }
-
-    panel.append(report);
-  }
-
-  for (const [key, agent] of Object.entries(result.agent_outputs ?? {})) {
-    const section = node("section", undefined, "trace-row");
-
-    section.append(
-      node("h3", agent.agent),
-      node("p", "Status: " + agent.status),
-      node("p", agent.analysis?.summary ?? "No analysis available."),
-    );
-
-    for (const finding of agent.analysis?.findings ?? []) {
-      section.append(node("p", "Finding: " + finding));
-    }
-
-    for (const risk of agent.analysis?.risks ?? []) {
-      section.append(node("p", "Risk: " + risk));
-    }
-
-    for (const recommendation of agent.analysis?.recommendations ?? []) {
-      section.append(node("p", "Recommendation: " + recommendation));
+    for (const assumption of assumptions) {
+      section.append(node("p", "• " + assumption));
     }
 
     panel.append(section);
   }
 
-  for (const d of result.knowledge_evidence ?? []) {
-    const section = node("section", undefined, "trace-row");
-    section.append(
-      node("h3", d.title + " · evidence " + (d.sequence + 1)),
-      node("p", d.content),
-    );
-    panel.append(section);
-  }
+  // Complete raw response remains available
+  panel.append(evidence(run));
+
   return panel;
 }
+
 function showNetwork(g) {
   const panel = node("section", undefined, "setup-card");
   panel.append(
