@@ -1,4 +1,5 @@
 
+import pytest
 from app.local_model import (
     hosted_enabled,
     ai_provider,
@@ -7,62 +8,51 @@ from app.local_model import (
     choose_tools,
 )
 
-print("Hosted enabled:", hosted_enabled())
-print("Provider:", ai_provider())
-print("Model:", chat_model())
 
-# Test 1: Basic model request through our adapter.
-response = request(
-    "/v1/chat/completions",
-    {
-        "model": chat_model(),
-        "messages": [
-            {
-                "role": "system",
-                "content": "You are a supply chain AI assistant."
-            },
-            {
-                "role": "user",
-                "content": "Explain inventory management in two points."
-            }
-        ],
-        "temperature": 0.2,
-        "max_tokens": 200
-    },
-    timeout=30
-)
+def test_adapter_configuration():
+    assert isinstance(hosted_enabled(), bool)
+    assert isinstance(ai_provider(), str)
+    assert isinstance(chat_model(), str)
 
-print("\n--- GEMINI ADAPTER RESPONSE ---")
-print(response["choices"][0]["message"]["content"])
 
-# Test 2: Verify restricted tool selection.
-allowed_tools = [
-    {
-        "name": "get_inventory",
-        "description": "Read current inventory"
-    },
-    {
-        "name": "search_suppliers",
-        "description": "Search available suppliers"
-    },
-    {
-        "name": "validate_budget",
-        "description": "Check budget constraints"
-    }
-]
+def test_restricted_tool_selection():
+    allowed_tools = [
+        {"name": "get_inventory", "description": "Read current inventory"},
+        {"name": "search_suppliers", "description": "Search suppliers"},
+        {"name": "validate_budget", "description": "Check budget"},
+    ]
 
-selected = choose_tools(
-    "Check inventory and identify possible suppliers.",
-    allowed_tools
-)
+    selected = choose_tools(
+        "Check inventory and identify possible suppliers.",
+        allowed_tools,
+    )
 
-print("\n--- SELECTED TOOLS ---")
-print(selected)
+    assert isinstance(selected, list)
+    assert selected
+    assert set(selected).issubset(
+        {tool["name"] for tool in allowed_tools}
+    )
 
-assert isinstance(selected, list)
-assert len(selected) > 0
-assert set(selected).issubset(
-    {tool["name"] for tool in allowed_tools}
-)
 
-print("\nGemini adapter tests passed!")
+@pytest.mark.integration
+def test_model_request():
+    if not hosted_enabled():
+        pytest.skip("Hosted model is disabled.")
+
+    response = request(
+        "/v1/chat/completions",
+        {
+            "model": chat_model(),
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Explain inventory management in two points.",
+                }
+            ],
+            "temperature": 0.2,
+            "max_tokens": 200,
+        },
+        timeout=30,
+    )
+
+    assert response["choices"][0]["message"]["content"]
