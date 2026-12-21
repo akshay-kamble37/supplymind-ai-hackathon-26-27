@@ -150,7 +150,7 @@ def gemini_request(payload, timeout=15):
         raise
     except Exception as exc:
         raise RuntimeError(
-            f"Gemini inference failed: {type(exc).__name__}: {exc}"
+            f"Gemini inference failed: {type(exc).__name__}"
         ) from None
 
 

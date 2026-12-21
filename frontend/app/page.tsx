@@ -1397,7 +1397,7 @@ export default function Home() {
       setOrg(null);
       if (requireSession)
         throw Error(
-          "Credentials accepted, but the session could not be restored. Check the localhost hostname and browser cookies.",
+          "Credentials accepted, but the session could not be restored. Check the application URL and browser cookie settings.",
         );
     }
   }

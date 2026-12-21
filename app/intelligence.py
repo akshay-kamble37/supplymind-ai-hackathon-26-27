@@ -284,8 +284,6 @@ def analyze(data, ctx, s, history):
     base_fingerprint = fingerprint(snapshot(s, oid, data.order_id))
 
     from .knowledge import search, SearchInput
-    evidence = search(SearchInput(query=data.message, semantic=False), ctx, s)
-    retrieval_mode = 'lexical'
     if model_enabled() and embedding_model() and engine.dialect.name == 'postgresql':
         from fastapi import HTTPException
         try:
@@ -294,7 +292,11 @@ def analyze(data, ctx, s, history):
         except HTTPException as exc:
             if exc.status_code != 503:
                 raise
+            evidence = search(SearchInput(query=data.message, semantic=False), ctx, s)
             retrieval_mode = 'lexical_fallback'
+    else:
+        evidence = search(SearchInput(query=data.message, semantic=False), ctx, s)
+        retrieval_mode = 'lexical'
 
     run = AgentRun(
         org_id=oid,
@@ -377,22 +379,59 @@ def network(s,oid,order_id=None):
     for order in orders:
         graph.add_node(order.id,kind='order',label=order.customer,quantity=order.quantity,status=order.status)
         graph.add_edge(order.product_id,order.id,kind='requested product',quantity=order.quantity)
-    for st in records(Stock,Stock.product_id.in_(product_ids)):
-        w=owned(s,Warehouse,st.warehouse_id,oid)
+    stocks=records(Stock,Stock.product_id.in_(product_ids)) if product_ids else []
+    offers=records(Offer,Offer.product_id.in_(product_ids)) if product_ids else []
+    order_ids=[x.id for x in orders]
+    shipments=records(Shipment,Shipment.order_id.in_(order_ids)) if order_ids else []
+    warehouse_ids={st.warehouse_id for st in stocks}
+    supplier_ids={offer.supplier_id for offer in offers}
+    warehouses={w.id:w for w in s.scalars(select(Warehouse).where(Warehouse.org_id==oid,Warehouse.id.in_(warehouse_ids)))} if warehouse_ids else {}
+    suppliers={sup.id:sup for sup in s.scalars(select(Supplier).where(Supplier.org_id==oid,Supplier.id.in_(supplier_ids)))} if supplier_ids else {}
+    for st in stocks:
+        w=warehouses.get(st.warehouse_id)
+        if not w:error(404,'Record not found')
         graph.add_node(w.id,kind='warehouse',label=w.name)
         graph.add_edge(w.id,st.product_id,kind='recorded stock',available=st.quantity-st.reserved,reserved=st.reserved)
-    for offer in records(Offer,Offer.product_id.in_(product_ids)):
-        sup=owned(s,Supplier,offer.supplier_id,oid)
+    for offer in offers:
+        sup=suppliers.get(offer.supplier_id)
+        if not sup:error(404,'Record not found')
         graph.add_node(sup.id,kind='supplier',label=sup.name,active=sup.active)
         graph.add_edge(sup.id,offer.product_id,kind='recorded quotation',capacity=offer.capacity,lead_days=offer.lead_days,price_paise=offer.price_paise)
-    order_ids=[x.id for x in orders]
-    for shipment in records(Shipment,Shipment.order_id.in_(order_ids)):
+    schedules_by_shipment={}
+    provider_map={}
+    if shipments:
+        shipment_ids=[sh.id for sh in shipments]
+        sched_pairs=s.execute(select(ShipmentSchedule,BusinessOperation).join(BusinessOperation,(BusinessOperation.id==ShipmentSchedule.operation_id)&(BusinessOperation.org_id==oid)).where(ShipmentSchedule.org_id==oid,ShipmentSchedule.shipment_id.in_(shipment_ids),BusinessOperation.status=='EXECUTED')).all()
+        grouped={}
+        for row,op in sched_pairs:
+            grouped.setdefault(row.shipment_id,[]).append((row,op))
+        provider_ids=set()
+        for sid,pairs in grouped.items():
+            rec={row.id:(row,op) for row,op in pairs}
+            superseded=set()
+            for row,op in pairs:
+                previous=op.payload.get('preview',{}).get('previous_schedule_id')
+                if previous:
+                    if previous not in rec or previous in superseded or previous==row.id:error(409,'Shipment schedule lineage inconsistent')
+                    superseded.add(previous)
+            heads=[row for row,op in pairs if row.id not in superseded]
+            if len(heads)!=1:error(409,'Shipment schedule lineage requires review')
+            seen=set();cursor=heads[0].id
+            while cursor:
+                if cursor in seen:error(409,'Shipment schedule cycle')
+                seen.add(cursor);cursor=rec[cursor][1].payload.get('preview',{}).get('previous_schedule_id')
+            if seen!=set(rec):error(409,'Disconnected shipment schedule history')
+            schedules_by_shipment[sid]=heads[0]
+            provider_ids.add(heads[0].provider_id)
+        if provider_ids:
+            provider_map={p.id:p for p in s.scalars(select(TransportProvider).where(TransportProvider.org_id==oid,TransportProvider.id.in_(provider_ids)))}
+    for shipment in shipments:
         graph.add_node(shipment.id,kind='shipment',label='Shipment '+shipment.id[:8],status=shipment.status,quantity=shipment.quantity)
         graph.add_edge(shipment.order_id,shipment.id,kind='recorded shipment')
-        from .logistics import active_schedule
-        schedule=active_schedule(s,oid,shipment.id)
+        schedule=schedules_by_shipment.get(shipment.id)
         if schedule:
-            provider=owned(s,TransportProvider,schedule.provider_id,oid)
+            provider=provider_map.get(schedule.provider_id)
+            if not provider:error(404,'Record not found')
             graph.add_node(provider.id,kind='carrier',label=provider.name)
             graph.add_edge(shipment.id,provider.id,kind='recorded internal schedule',arrival_days=schedule.arrival_days,cost_paise=schedule.cost_paise)
     return {'nodes':[{'id':i,**a} for i,a in graph.nodes(data=True)],'edges':[{'source':a,'target':b,**d} for a,b,d in graph.edges(data=True)],'scope':'Recorded organization network' if not order_id else 'Recorded selected-order network','live_tracking':False}

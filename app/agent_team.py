@@ -367,6 +367,27 @@ def reason_about_evidence(agent_key, events, failed_events=None):
         for event in failed_events
     ]
 
+    # Safe fallback that accurately reflects completed and failed checks.
+    # Avoid invoking the LLM when zero tool checks succeeded.
+    if not events and failed_events:
+        return {
+            "summary": (
+                f"{agent['name']} could not complete any tool checks "
+                f"({len(failed_events)} failed)."
+            ),
+            "findings": [
+                f"Failed {len(failed_events)} business-tool checks: "
+                + ", ".join(failed_tools)
+                + "."
+            ],
+            "risks": [
+                "Missing evidence because all checks for this agent failed."
+            ],
+            "recommendations": [],
+            "evidence_refs": [],
+            "reasoning_mode": "deterministic_fallback",
+        }
+
     answer = ask_model(
         f"""
         You are the {agent['name']}.
@@ -432,26 +453,7 @@ def reason_about_evidence(agent_key, events, failed_events=None):
                 "reasoning_mode": "llm_evidence_grounded",
             }
 
-    # Safe fallback that accurately reflects completed and failed checks.
-    if not events and failed_events:
-        return {
-            "summary": (
-                f"{agent['name']} could not complete any tool checks "
-                f"({len(failed_events)} failed)."
-            ),
-            "findings": [
-                f"Failed {len(failed_events)} business-tool checks: "
-                + ", ".join(failed_tools)
-                + "."
-            ],
-            "risks": [
-                "Missing evidence because all checks for this agent failed."
-            ],
-            "recommendations": [],
-            "evidence_refs": [],
-            "reasoning_mode": "deterministic_fallback",
-        }
-
+    # Safe fallback for partial or completed deterministic runs.
     if failed_events:
         return {
             "summary": (
@@ -633,6 +635,23 @@ def report_agent(state):
         key for key, value in outputs.items()
         if value.get("status") == "COMPLETED"
     ]
+
+    if not outputs or (not completed_agents and not partial_agents):
+        return {
+            "final_report": {
+                "executive_summary": (
+                    "Specialist analysis failed. "
+                    "No operational action was executed."
+                ),
+                "recommended_actions": [],
+                "major_risks": [
+                    "All specialist agent checks failed; missing evidence prevents approval.",
+                    "Business approval is required before execution.",
+                ],
+                "approval_required": True,
+                "mode": "deterministic_fallback",
+            }
+        }
 
     answer = ask_model(
         """

@@ -1,5 +1,8 @@
+import json
+from unittest import mock
 
 import pytest
+from app import local_model
 from app.local_model import (
     hosted_enabled,
     ai_provider,
@@ -22,16 +25,42 @@ def test_restricted_tool_selection():
         {"name": "validate_budget", "description": "Check budget"},
     ]
 
-    selected = choose_tools(
-        "Check inventory and identify possible suppliers.",
-        allowed_tools,
-    )
+    mock_response = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps(
+                        {"tools": ["get_inventory", "search_suppliers", "get_inventory"]}
+                    )
+                }
+            }
+        ]
+    }
+    with (
+        mock.patch.object(local_model, "chat_model", return_value="mock-model"),
+        mock.patch.object(local_model, "request", return_value=mock_response),
+    ):
+        selected = choose_tools(
+            "Check inventory and identify possible suppliers.",
+            allowed_tools,
+        )
 
     assert isinstance(selected, list)
-    assert selected
-    assert set(selected).issubset(
-        {tool["name"] for tool in allowed_tools}
-    )
+    assert selected == ["get_inventory", "search_suppliers"]
+    assert set(selected).issubset({tool["name"] for tool in allowed_tools})
+
+    # Verify disallowed tool names are rejected.
+    disallowed_response = {
+        "choices": [
+            {"message": {"content": json.dumps({"tools": ["execute_purchase"]})}}
+        ]
+    }
+    with (
+        mock.patch.object(local_model, "chat_model", return_value="mock-model"),
+        mock.patch.object(local_model, "request", return_value=disallowed_response),
+    ):
+        with pytest.raises(RuntimeError, match="Invalid tool selection"):
+            choose_tools("Execute purchase", allowed_tools)
 
 
 @pytest.mark.integration

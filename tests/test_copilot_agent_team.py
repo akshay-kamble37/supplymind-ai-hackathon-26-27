@@ -7,8 +7,20 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-# Isolated test database; never touch local or production DBs.
-if not os.environ.get("DATABASE_URL"):
+# Always use an isolated test database; never touch local or production DBs.
+from urllib.parse import urlsplit
+
+_test_url = os.environ.get("SUPPLYMIND_TEST_DATABASE_URL")
+if _test_url:
+    _parsed = urlsplit(_test_url)
+    if (
+        _parsed.scheme not in ("postgresql", "postgresql+psycopg")
+        or _parsed.hostname not in ("localhost", "127.0.0.1")
+        or _parsed.path != "/supplymind_test"
+    ):
+        raise RuntimeError("Refusing non-disposable PostgreSQL test target")
+    os.environ["DATABASE_URL"] = _test_url
+else:
     _TEST_DIR = tempfile.TemporaryDirectory()
     os.environ["DATABASE_URL"] = "sqlite:///" + (Path(_TEST_DIR.name) / "copilot_tests.db").as_posix()
 os.environ["APP_ENV"] = "test"
