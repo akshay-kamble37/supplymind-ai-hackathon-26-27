@@ -22,6 +22,7 @@ import {
   PageHeading,
   StatusIndicator,
 } from "./components/ui";
+import { OperationalRecordTotals } from "./components/OperationalRecordTotals";
 type Row = Record<string, unknown>;
 type Org = { id: string; name: string; role: string };
 type Me = { id: string; name: string; organizations: Org[] };
@@ -1845,50 +1846,6 @@ export default function Home() {
       totalBudget > 0
         ? Math.min(100, Math.max(0, (committedBudget / totalBudget) * 100))
         : 0;
-    const countEntries = Object.entries(counts).filter(
-      ([, v]) => typeof v === "number",
-    );
-    const masterKeys = new Set([
-      "products",
-      "warehouses",
-      "inventory",
-      "customers",
-      "suppliers",
-      "transport-providers",
-      "manual_reservations",
-      "reservations",
-      "stock_movements",
-    ]);
-    const opsKeys = new Set([
-      "orders",
-      "offers",
-      "quote_requests",
-      "purchases",
-      "purchase_receipts",
-      "supplier_performance",
-      "shipments",
-      "shipment_events",
-      "route_matrices",
-      "disruptions",
-      "plans",
-      "operations",
-    ]);
-    const totalGroups = [
-      {
-        title: "Master data & inventory",
-        items: countEntries.filter(([k]) => masterKeys.has(k)),
-      },
-      {
-        title: "Orders, procurement & logistics",
-        items: countEntries.filter(([k]) => opsKeys.has(k)),
-      },
-      {
-        title: "Planning, analytics & governance",
-        items: countEntries.filter(
-          ([k]) => !masterKeys.has(k) && !opsKeys.has(k),
-        ),
-      },
-    ].filter((g) => g.items.length > 0);
     const visibleStepsCount = workflowSteps.filter(([k]) => allowed(k)).length;
     body = (
       <>
@@ -2011,29 +1968,7 @@ export default function Home() {
             )}
           </article>
         )}
-        {totalGroups.length > 0 && (
-          <article className="panel ie-totals-panel">
-            <h3>Operational record totals</h3>
-            <p className="muted">
-              Current database counts for this organization across all modules.
-            </p>
-            <div className="ie-totals-groups">
-              {totalGroups.map((group) => (
-                <section className="ie-totals-group" key={group.title}>
-                  <h4>{group.title}</h4>
-                  <div className="ie-kv-list">
-                    {group.items.map(([k, v]) => (
-                      <div className="ie-kv-row" key={k}>
-                        <span>{human(k)}</span>
-                        <strong>{text(v)}</strong>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </article>
-        )}
+        <OperationalRecordTotals counts={counts} />
         <details className="workflow-guide">
           <summary>
             <span>Guided business workflow</span>

@@ -917,31 +917,140 @@ textarea {
   margin: 0 0 24px;
 }
 
-.ie-totals-groups {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px 32px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--ie-rule);
+.ie-totals-head {
+  margin-bottom: 16px;
 }
 
-.ie-totals-group h4 {
-  margin: 0 0 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--ie-rule-strong);
-  font-size: 13px;
-  font-weight: 600;
+.ie-totals-head p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+
+.ie-accordion-stack {
+  display: grid;
+  gap: 10px;
+}
+
+.ie-accordion-item {
+  border: 1px solid var(--ie-rule);
+  border-radius: var(--ie-r-sm);
+  background: var(--ie-paper-hover);
+  overflow: hidden;
+  transition: border-color 0.14s ease;
+}
+
+.ie-accordion-item.is-open {
+  border-color: var(--ie-rule-strong);
+  background: var(--ie-surface);
+}
+
+.ie-accordion-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 52px;
+  padding: 13px 18px;
+  background: var(--ie-paper-hover);
   color: var(--ie-ink);
-  letter-spacing: 0;
-  text-transform: none;
+  border: 0;
+  border-radius: 0;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.ie-count-grid {
+.ie-accordion-trigger:hover:not(:disabled) {
+  background: var(--ie-paper-deep);
+  color: var(--ie-ink);
+}
+
+.ie-accordion-item.is-open .ie-accordion-trigger {
+  background: var(--ie-paper-hover);
+  border-bottom: 1px solid var(--ie-rule);
+}
+
+.ie-accordion-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ie-ink);
+  min-width: 0;
+}
+
+.ie-accordion-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.ie-accordion-meta {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ie-muted);
+  white-space: nowrap;
+}
+
+.ie-accordion-chevron {
+  color: var(--ie-ink-2);
+  flex-shrink: 0;
+  transition: transform 0.18s ease, color 0.14s ease;
+}
+
+[dir="rtl"] .ie-accordion-chevron {
+  transform: scaleX(-1);
+}
+
+.ie-accordion-item.is-open .ie-accordion-chevron {
+  transform: rotate(90deg);
+  color: var(--ie-cobalt);
+}
+
+.ie-accordion-content {
+  padding: 16px 18px 18px;
+  background: var(--ie-paper-hover);
+}
+
+.ie-record-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 32px;
-  margin-top: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ie-record-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--ie-surface);
+  border: 1px solid var(--ie-rule);
+  border-radius: var(--ie-r-sm);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ie-record-box:hover {
+  border-color: var(--ie-rule-strong);
+  box-shadow: 0 2px 6px rgba(23, 35, 51, 0.05);
+}
+
+.ie-record-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ie-ink-2);
+}
+
+.ie-record-count {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ie-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
@@ -1595,9 +1704,8 @@ footer {
   .ie-dashboard-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ie-totals-groups,
-  .ie-count-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .ie-record-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1632,9 +1740,14 @@ footer {
   .ie-metric-alert {
     padding-top: 16px;
   }
-  .ie-totals-groups,
-  .ie-count-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .ie-record-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ie-accordion-meta {
+    display: none;
+  }
+  .ie-accordion-content {
+    padding: 14px;
   }
 }
 
@@ -1723,6 +1836,19 @@ footer {
   .ie-kpi-strip {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+  }
+  .ie-record-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .ie-record-box {
+    padding: 12px 13px;
+  }
+  .ie-record-name {
+    font-size: 13px;
+  }
+  .ie-record-count {
+    font-size: 20px;
   }
 }
 
