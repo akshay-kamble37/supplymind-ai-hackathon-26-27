@@ -150,7 +150,7 @@ export function PlanningForm({
                 <span
                   className="spinner"
                   aria-hidden="true"
-                  style={{ width: 16, height: 16, borderTopColor: "#fff" }}
+                  style={{ width: 15, height: 15, borderColor: "rgba(255,255,255,0.35)", borderTopColor: "#fff" }}
                 />
                 Running AI planning…
               </>
