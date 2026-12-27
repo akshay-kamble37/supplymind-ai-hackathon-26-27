@@ -1,6 +1,6 @@
 import pytest
 
-from app.tools import REGISTRY, forecast_from_snapshot, inventory_policy_from_snapshot
+from app.tools import REGISTRY, forecast_from_snapshot, inventory_policy_from_snapshot, run_read_tool\nfrom app.tool_contracts import validate_result
 from app.spreadsheet_intelligence import profile_table
 from app.document_intelligence import extract_document
 from app.outbox import dispatch_due
@@ -36,6 +36,12 @@ def test_inventory_specialist_has_forecast_and_policy_tools():
     assert "calculate_inventory_policy" in AGENT_CONFIG["inventory"]["tools"]
     assert REGISTRY["forecast_sku_demand"][0] == "Inventory"
 
+
+
+def test_persisted_tools_pass_registered_output_contracts():
+    snapshot=sample_snapshot()
+    assert validate_result("forecast_sku_demand",forecast_from_snapshot(snapshot))["status"]=="CALCULATED"
+    assert validate_result("calculate_inventory_policy",inventory_policy_from_snapshot(snapshot))["status"]=="CALCULATED"
 
 def test_spreadsheet_profile_includes_descriptive_statistics():
     result = profile_table([{"qty": "2"}, {"qty": "4"}, {"qty": "6"}])
