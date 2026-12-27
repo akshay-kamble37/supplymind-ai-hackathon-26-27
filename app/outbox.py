@@ -74,6 +74,8 @@ def accept_callback(session, payload: dict) -> dict:
     if execution_id and row.provider_reference and execution_id!=row.provider_reference:
         raise ValueError("Callback execution reference does not match the dispatched workflow")
     status=payload.get("status")
+    if status not in {"success","failure"}:
+        raise ValueError("Callback status must be success or failure")
     if status=="success" and row.status=="SENT":
         row.status="DELIVERED"
         row.delivered_at=now()
