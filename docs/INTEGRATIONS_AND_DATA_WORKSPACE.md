@@ -269,3 +269,10 @@ Only a valid HMAC-signed completion callback transitions them to DELIVERED;
 a signed failure callback transitions them to FAILED. Callback execution IDs
 must match the execution reference returned by n8n, and repeated callbacks are
 idempotent. This separates workflow acceptance from workflow completion.
+
+
+LangGraph observability now covers manager agent selection, every specialist
+node, and final manager reporting, in addition to the top-level agent trace,
+LLM request spans and individual business-tool spans. Inputs/outputs contain
+only routing metadata, counts and status; user prompts, transcripts and
+business record contents are excluded from Langfuse.
