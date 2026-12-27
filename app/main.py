@@ -388,7 +388,8 @@ def snapshot(s,oid,order_id):
  for offer in offers:
   minimum=policies.get(offer['id'],{}).get('minimum_order_units',1)
   if minimum>1:offer['minimum_order_units']=minimum
- return {'order':output(order),'stock':stocks,'offers':offers,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise}
+ product=owned(s,Product,order.product_id,oid)
+ return {'order':output(order),'product':output(product),'stock':stocks,'offers':offers,'budget_paise':o.budget_paise,'committed_paise':o.committed_paise}
 def fingerprint(data): return digest(json.dumps(data,sort_keys=True,separators=(',',':')))
 @app.post(P+'/simulations')
 def simulate(data:ScenarioInput,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
