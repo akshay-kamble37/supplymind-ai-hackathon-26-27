@@ -1,0 +1,114 @@
+# SupplyMind AI – feature verification plan
+
+Run this only against an isolated demo organization and a disposable/test database.
+Do not enable external sends until the provider account, sender identity, webhook
+URL, consent flow and delivery callbacks have been verified.
+
+## 1. Database and application baseline
+
+1. Install `requirements-test.txt`.
+2. Apply migrations: `alembic upgrade head`.
+3. Confirm the schema revision is `0018_sales_outbox`.
+4. Start the API and check `GET /api/v1/health/ready`.
+5. Sign in, create/select a demo organization, and create one product, one
+   warehouse, stock and at least one active supplier offer.
+
+## 2. Persisted demand and inventory intelligence
+
+Use the real SKU and warehouse ID created above. Import at least three
+consecutive daily records, including zero-unit days where applicable.
+
+```http
+POST /api/v1/organizations/{org_id}/intelligence/sales-observations
+Content-Type: application/json
+x-supplymind-request: 1
+
+{
+  "source": "test_import",
+  "rows": [
+    {"sku": "SKU-100", "warehouse_id": "{warehouse_id}", "period": 20261201, "units": 12},
+    {"sku": "SKU-100", "warehouse_id": "{warehouse_id}", "period": 20261202, "units": 0},
+    {"sku": "SKU-100", "warehouse_id": "{warehouse_id}", "period": 20261203, "units": 18}
+  ]
+}
+```
+
+Verify:
+- Re-importing the same SKU/warehouse/date updates the existing row.
+- A SKU or warehouse from another organization is rejected.
+- Invalid dates and duplicate keys in one request are rejected.
+- `GET .../intelligence/forecast-from-records/SKU-100` returns a forecast
+  with a persisted-observation source and backtest where sufficient history exists.
+- `GET .../intelligence/inventory-from-records/SKU-100` returns stock cover,
+  safety stock, reorder point and a bounded stockout indicator.
+- Copilot/agent-team Inventory specialist output includes
+  `forecast_sku_demand` and `calculate_inventory_policy` evidence.
+
+Daily series are based on recorded calendar days. Missing days must be imported
+as zero; the baseline does not infer missing dates or external causal drivers.
+
+## 3. Outbox and n8n
+
+1. Configure `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`,
+   `PUBLIC_BASE_URL` and enable `ENABLE_N8N_WEBHOOKS=true`.
+2. Generate a business event in the demo organization.
+3. Confirm an outbox row is created in the same transaction.
+4. Run the PostgreSQL worker and confirm a successful webhook is marked
+   `DELIVERED`.
+5. Force a temporary endpoint failure and confirm exponential retry timing,
+   six-attempt terminal failure and idempotent callback behavior.
+6. Send a callback with an invalid signature and confirm HTTP 401.
+
+## 4. Twilio SMS / WhatsApp
+
+1. Configure account SID, auth token, sender and HTTPS `PUBLIC_BASE_URL`.
+2. Keep `ENABLE_TWILIO_MESSAGING=false` until the test sender is verified.
+3. Record opt-in with `consent_confirmed=true`; queue a test message with
+   `confirm_send=true` and a unique idempotency key.
+4. Confirm a repeated key does not create another outbox row.
+5. Confirm a non-consented or opted-out recipient is rejected.
+6. Verify signed inbound STOP revokes consent, START only re-enables an
+   unambiguous tenant mapping, and signed delivery callbacks update SENT to
+   DELIVERED / FAILED.
+7. Confirm no phone number or message body appears in audit logs or status UI.
+
+Twilio message creation is not blindly retried after ambiguous failures, to
+avoid duplicate messages. Such entries are marked FAILED for operator review.
+
+## 5. Documents, spreadsheets and reporting
+
+- Upload a text-based invoice/PO PDF under 10 MiB. Verify extracted suggestions,
+  page bounds, content hash and human-verification warning.
+- Upload a scanned PDF and verify the OCR limitation is clearly reported.
+- Upload CSV and XLSX; verify missingness, duplicate detection, numeric
+  statistics, supply-chain column suggestions and formula-safe CSV export.
+- Generate the executive report and reconcile each KPI against tenant records.
+- Verify all routes are tenant-scoped and role-restricted.
+
+Full multi-sheet workbook joins, formula authoring/evaluation, pivot tables and
+XLSX export are not yet part of this implementation.
+
+## 6. Provider account verification
+
+- Gemini: verify the configured model and actual account entitlement; test
+  timeout, rate-limit, invalid-key and fallback behavior.
+- Langfuse: verify traces appear for agent runs and intelligence APIs; current
+  tracing does not yet cover every individual LangGraph node/tool.
+- Sarvam: test translation and Bulbul speech with explicit external-processing
+  consent and each enabled language/speaker.
+- Exotel: use a test destination with recipient consent and explicit call
+  confirmation; verify provider status callbacks before any live rollout.
+- Resend: verify sender domain, test delivery and bounce/complaint webhooks.
+- n8n: verify signature, retry, callback and duplicate delivery behavior.
+- Twilio: complete the consent and callback sequence above.
+
+## 7. Release gates
+
+- SQLite and PostgreSQL migrations: upgrade, downgrade and re-upgrade.
+- Full pytest suite, Windows local setup, frontend build and Playwright browser
+  smoke test must all pass on the same main commit.
+- Review tenant isolation, webhook signature handling, PII retention, rate
+  limits, role permissions, secrets and dependency audit.
+- Verify Render/Vercel deployment and health endpoints after migration.
+- Keep the production startup guard enabled until all release gates and the
+  security review are complete.
