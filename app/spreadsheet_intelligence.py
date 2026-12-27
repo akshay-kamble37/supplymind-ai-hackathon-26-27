@@ -79,7 +79,12 @@ def read_xlsx(data: bytes, sheet_name: str | None = None) -> list[dict[str, Any]
     except zipfile.BadZipFile:
         raise ValueError("Invalid XLSX file") from None
     with archive:
+        infos = archive.infolist()
+        if sum(item.file_size for item in infos) > 32 * 1024 * 1024:
+            raise ValueError("Expanded workbook exceeds the 32 MiB safety limit")
         names = set(archive.namelist())
+        if any(name.endswith("vbaProject.bin") for name in names):
+            raise ValueError("Macro-enabled workbooks are not supported")
         if "xl/workbook.xml" not in names:
             raise ValueError("Not a valid XLSX workbook")
         ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
