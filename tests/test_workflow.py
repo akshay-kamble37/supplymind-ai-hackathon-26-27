@@ -72,7 +72,7 @@ def test_health_and_frontend(setup):
  a,*_=setup;assert get(a,'/health/live')['status']=='ok';assert get(a,'/health/ready')['status']=='ready';assert a.get('/').status_code==200;assert a.get('/static/app.js').status_code==200
 
 def test_tool_registry_execution(setup):
- a,f,o,root,order=setup;tools=get(a,root+'/tools');assert len(tools)==35
+ a,f,o,root,order=setup;tools=get(a,root+'/tools');assert len(tools)==37
  for t in tools:
   assert t['output_schema'] and t['permissions']
   r=post(a,root+'/tools/execute',{'name':t['name'],'arguments':{'order_id':order}});assert r['tool']==t['name'] and r['trace_id'] and isinstance(r['result'],dict)
