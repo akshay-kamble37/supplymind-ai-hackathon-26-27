@@ -35,7 +35,9 @@ def dispatch_due(session, limit: int = 10) -> int:
             elif row.destination=="twilio":
                 # Ambiguous timeouts must not trigger duplicate customer messages.
                 from .provider_integrations import send_twilio_message
-                result=send_twilio_message(row.payload["to"],row.payload["body"],approved=True)
+                base=os.getenv("PUBLIC_BASE_URL","").rstrip("/")
+                callback=(base+"/api/v1/integrations/twilio/status?outbox_id="+row.id) if base.startswith("https://") else None
+                result=send_twilio_message(row.payload["to"],row.payload["body"],approved=True,status_callback=callback)
                 response=result.get("response",{})
                 row.provider_reference=str(response.get("sid") or "")[:120] or None
                 row.status="DELIVERED"
