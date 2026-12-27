@@ -1,6 +1,7 @@
 import pytest
 
-from app.tools import REGISTRY, forecast_from_snapshot, inventory_policy_from_snapshot, run_read_tool\nfrom app.tool_contracts import validate_result
+from app.tools import REGISTRY, forecast_from_snapshot, inventory_policy_from_snapshot, run_read_tool
+from app.tool_contracts import validate_result
 from app.spreadsheet_intelligence import profile_table
 from app.document_intelligence import extract_document
 from app.outbox import dispatch_due
