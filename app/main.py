@@ -557,7 +557,7 @@ from .inventory_intelligence import (
     stockout_risk as calculate_stockout_risk,
     abc_xyz_classification,
 )
-from .spreadsheet_intelligence import read_csv as intelligence_read_csv, profile_table, suggest_supply_chain_columns, clean_records
+from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xlsx as intelligence_read_xlsx, profile_table, suggest_supply_chain_columns, clean_records
 from .supplier_intelligence import supplier_scorecard
 from .provider_integrations import integration_status
 
@@ -647,6 +647,19 @@ async def intelligence_spreadsheet_csv(request:Request,ctx=Depends(org_context,s
         error(422,str(exc))
     audit(s,ctx,'intelligence.spreadsheet_csv_profile',{'rows':len(records),'columns':len(records[0]) if records else 0})
     trace_operation('spreadsheet-csv-profile',ctx[1].org_id,'spreadsheet_profile',{'rows':len(records),'columns':len(records[0]) if records else 0},{'status':'success'})
+    return result
+
+
+@app.post(P+'/intelligence/spreadsheet/xlsx')
+async def intelligence_spreadsheet_xlsx(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    content=await request.body()
+    try:
+        records=intelligence_read_xlsx(content)
+        result={'profile':profile_table(records),'suggested_columns':suggest_supply_chain_columns(records),'cleaning_preview':clean_records(records)}
+    except ValueError as exc:
+        error(422,str(exc))
+    audit(s,ctx,'intelligence.spreadsheet_xlsx_profile',{'rows':len(records),'columns':len(records[0]) if records else 0})
+    trace_operation('spreadsheet-xlsx-profile',ctx[1].org_id,'spreadsheet_profile',{'rows':len(records),'columns':len(records[0]) if records else 0},{'status':'success'})
     return result
 
 @app.post(P+'/intelligence/supplier-scorecard')
