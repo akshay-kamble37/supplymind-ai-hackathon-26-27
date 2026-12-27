@@ -1086,7 +1086,7 @@ async def exotel_status_callback(request:Request,s=Depends(db,scope="function"))
 def intelligence_exotel_calls(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager','auditor'})
     entries=s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action.in_(['intelligence.exotel_call_started','intelligence.exotel_call_status'])).order_by(Audit.at.desc()).limit(100)).all()
-    return {'events':[{'action':x.action,'detail':{k:v for k,v in x.detail.items() if k!='callback_token_hash'},'created_at':x.at} for x in entries]}
+    return {'events':[{'action':x.action,'detail':{k:v for k,v in x.detail.items() if k not in {'callback_token_hash','stream_token_hash','stream_expires_at'}},'created_at':x.at} for x in entries]}
 
 
 @app.post('/api/v1/integrations/n8n/callback')
