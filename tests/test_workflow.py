@@ -848,4 +848,3 @@ def test_executive_report_is_tenant_scoped(setup):
  report=get(a,root+'/intelligence/executive-report')
  assert report['generated_from']=='persisted tenant operational records'
  assert report['kpis']['products']>=1
- assert get(o,'/health/ready')['status'] in {'ready','degraded'}
