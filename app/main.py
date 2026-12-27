@@ -573,11 +573,17 @@ class SpreadsheetFormulaExportRequest(Schema):
     formulas:dict[str,str]=Field(min_length=1,max_length=500)
     sheet_name:str=Field(default='SupplyMind',min_length=1,max_length=31)
 
+class InvoiceLineItem(Schema):
+    sku:str=Field(min_length=1,max_length=60)
+    quantity:int=Field(gt=0,le=10000000)
+    unit_price_paise:int=Field(ge=0,le=10**12)
+
 class InvoiceReconciliationRequest(Schema):
     purchase_id:str=Field(min_length=1,max_length=36)
     invoice_total_paise:int=Field(ge=0,le=10**14)
     tolerance_paise:int=Field(default=100,ge=0,le=1000000)
     invoice_number:str|None=Field(default=None,max_length=80)
+    invoice_lines:list[InvoiceLineItem]=Field(default_factory=list,max_length=500)
 
 class SpreadsheetExportRequest(Schema):
     records:list[dict]=Field(min_length=1,max_length=50000)
@@ -1093,8 +1099,22 @@ def intelligence_reconcile_invoice(data:InvoiceReconciliationRequest,ctx=Depends
     purchase=s.scalar(select(Purchase).where(Purchase.id==data.purchase_id,Purchase.org_id==ctx[1].org_id))
     if not purchase:error(404,'Purchase record not found in this organization')
     variance=data.invoice_total_paise-purchase.cost_paise
-    matched=abs(variance)<=data.tolerance_paise
-    result={'purchase_id':purchase.id,'invoice_number':data.invoice_number,'recorded_purchase_total_paise':purchase.cost_paise,'invoice_total_paise':data.invoice_total_paise,'variance_paise':variance,'tolerance_paise':data.tolerance_paise,'status':'MATCHED' if matched else 'REVIEW_REQUIRED','human_approval_required':True,'limitations':['Compares the entered invoice total with one persisted purchase record only','Does not verify tax components, supplier identity, line items, goods receipt or payment status','No purchase, inventory or payment record is changed']}
+    total_matched=abs(variance)<=data.tolerance_paise
+    line_result=None
+    lines_matched=True
+    if data.invoice_lines:
+        offer=s.scalar(select(Offer).where(Offer.id==purchase.offer_id,Offer.org_id==ctx[1].org_id))
+        product=s.scalar(select(Product).where(Product.id==offer.product_id,Product.org_id==ctx[1].org_id)) if offer else None
+        invoice_quantity=sum(line.quantity for line in data.invoice_lines)
+        invoice_skus={line.sku.strip().casefold() for line in data.invoice_lines}
+        expected_unit=round(purchase.cost_paise/purchase.quantity) if purchase.quantity else 0
+        sku_match=bool(product and invoice_skus=={product.sku.casefold()})
+        quantity_match=invoice_quantity==purchase.quantity
+        price_match=all(abs(line.unit_price_paise-expected_unit)<=data.tolerance_paise for line in data.invoice_lines)
+        lines_matched=sku_match and quantity_match and price_match
+        line_result={'expected_sku':product.sku if product else None,'invoice_skus':sorted(invoice_skus),'expected_quantity':purchase.quantity,'invoice_quantity':invoice_quantity,'expected_unit_price_paise':expected_unit,'unit_price_match':price_match,'sku_match':sku_match,'quantity_match':quantity_match}
+    matched=total_matched and lines_matched
+    result={'purchase_id':purchase.id,'invoice_number':data.invoice_number,'recorded_purchase_total_paise':purchase.cost_paise,'invoice_total_paise':data.invoice_total_paise,'variance_paise':variance,'tolerance_paise':data.tolerance_paise,'line_item_check':line_result,'status':'MATCHED' if matched else 'REVIEW_REQUIRED','human_approval_required':True,'limitations':['Compares the entered invoice total with one persisted purchase record only','Line-item checks compare SKU, aggregate quantity and unit price for the single product on the purchase record','Does not verify tax components, supplier identity, goods receipt or payment status','No purchase, inventory or payment record is changed']}
     audit(s,ctx,'intelligence.invoice_purchase_reconciled',{'purchase_id':purchase.id,'variance_paise':variance,'status':result['status'],'invoice_number_present':bool(data.invoice_number)})
     trace_operation('invoice-po-reconciliation',ctx[1].org_id,'invoice_reconcile',{'purchase_id':purchase.id},{'variance_paise':variance,'status':result['status']})
     return result
