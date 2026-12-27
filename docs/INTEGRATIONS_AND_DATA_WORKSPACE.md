@@ -119,3 +119,16 @@ duplicate detection and CSV-safe cleaning export. Full multi-sheet workbook
 joins, formula authoring/evaluation, pivot-table creation and XLSX export are
 not yet implemented. Executive reporting is deterministic and based on
 available tenant records; it is not a financial ledger or external-data feed.
+
+
+## Dependency security note
+
+The PDF parser is constrained to patched pypdf 7.2+ to address the reported
+CMap memory-exhaustion advisory. The current ReportLab dependency tree resolves
+Pillow 13.0.0; the current Pillow advisory concerns a crash path requiring
+ImageMath integer division/modulo on crafted image data. SupplyMind does not
+call Pillow ImageMath. CI therefore has a narrowly scoped ignore for
+CVE-2026-137940 only, with all other backend findings still failing the audit.
+Remove this exception as soon as a patched Pillow release is available and
+the dependency tree resolves it. This is a documented residual dependency risk,
+not a claim that the package is patched.
