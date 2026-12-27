@@ -20,7 +20,8 @@ def upgrade():
         sa.CheckConstraint("period >= 0 AND units >= 0"),
         sa.UniqueConstraint("org_id", "product_id", "warehouse_id", "period", name="uq_sales_observation_period"),
     )
-    op.create_index("ix_sales_observations_org_id", "sales_observations", ["org_id"])\n    op.create_index("ix_sales_observations_org_product_period", "sales_observations", ["org_id", "product_id", "period"])
+    op.create_index("ix_sales_observations_org_id", "sales_observations", ["org_id"])
+    op.create_index("ix_sales_observations_org_product_period", "sales_observations", ["org_id", "product_id", "period"])
     op.create_table(
         "integration_outbox",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -40,7 +41,8 @@ def upgrade():
         sa.CheckConstraint("status IN ('PENDING','SENT','DELIVERED','FAILED','CANCELLED')"),
         sa.UniqueConstraint("org_id", "idempotency_key", name="uq_outbox_org_idempotency"),
     )
-    op.create_index("ix_integration_outbox_org_id", "integration_outbox", ["org_id"])\n    op.create_index("ix_outbox_dispatch", "integration_outbox", ["status", "next_attempt_at", "created_at"])
+    op.create_index("ix_integration_outbox_org_id", "integration_outbox", ["org_id"])
+    op.create_index("ix_outbox_dispatch", "integration_outbox", ["status", "next_attempt_at", "created_at"])
     op.create_table(
         "communication_consents",
         sa.Column("id", sa.String(36), primary_key=True),
@@ -60,7 +62,9 @@ def upgrade():
 def downgrade():
     op.drop_index("ix_communication_consent_lookup", table_name="communication_consents")
     op.drop_table("communication_consents")
-    op.drop_index("ix_outbox_dispatch", table_name="integration_outbox")\n    op.drop_index("ix_integration_outbox_org_id", table_name="integration_outbox")
+    op.drop_index("ix_outbox_dispatch", table_name="integration_outbox")
+    op.drop_index("ix_integration_outbox_org_id", table_name="integration_outbox")
     op.drop_table("integration_outbox")
-    op.drop_index("ix_sales_observations_org_product_period", table_name="sales_observations")\n    op.drop_index("ix_sales_observations_org_id", table_name="sales_observations")
+    op.drop_index("ix_sales_observations_org_product_period", table_name="sales_observations")
+    op.drop_index("ix_sales_observations_org_id", table_name="sales_observations")
     op.drop_table("sales_observations")
