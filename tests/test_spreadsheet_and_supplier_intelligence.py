@@ -49,3 +49,27 @@ def test_supplier_scorecard_rejects_invalid_quality_counts():
     with pytest.raises(ValueError):
         supplier_scorecard([{"actual_lead_days": 1, "promised_lead_days": 2}],
                            [{"inspected_units": 2, "defective_units": 3}])
+
+
+def test_external_sends_are_disabled_by_default(monkeypatch):
+    from app.provider_integrations import send_resend_email, send_twilio_message, trigger_n8n_webhook
+    monkeypatch.delenv("ENABLE_RESEND_OPERATIONS", raising=False)
+    monkeypatch.delenv("ENABLE_TWILIO_MESSAGING", raising=False)
+    monkeypatch.delenv("ENABLE_N8N_WEBHOOKS", raising=False)
+    with pytest.raises(RuntimeError):
+        send_resend_email("user@example.com", "Subject", "<p>Hi</p>", approved=True)
+    with pytest.raises(RuntimeError):
+        send_twilio_message("+15555550100", "Hello", approved=True)
+    with pytest.raises(RuntimeError):
+        trigger_n8n_webhook({"event": "test"}, approved=True)
+
+
+def test_n8n_signature_verification():
+    import hashlib
+    import hmac
+    from app.provider_integrations import verify_n8n_signature
+    body = b'{"event":"test"}'
+    secret = "test-secret"
+    signature = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    assert verify_n8n_signature(body, signature, secret)
+    assert not verify_n8n_signature(body, "sha256=bad", secret)
