@@ -1238,7 +1238,7 @@ async def twilio_inbound(request:Request,s=Depends(db,scope="function")):
     body=params.get('Body','').strip().upper()
     channel='whatsapp' if sender.startswith('whatsapp:') or recipient.startswith('whatsapp:') else 'sms'
     sender=sender.removeprefix('whatsapp:')
-    if not re.fullmatch(r'\\+[1-9][0-9]{7,14}',sender):error(422,'Invalid sender number')
+    if not re.fullmatch(r'\+[1-9][0-9]{7,14}',sender):error(422,'Invalid sender number')
     if body in {'STOP','STOPALL','UNSUBSCRIBE','CANCEL','END','QUIT'}:
         opted_in=False
     elif body in {'START','UNSTOP','SUBSCRIBE'}:
@@ -1254,6 +1254,13 @@ async def twilio_inbound(request:Request,s=Depends(db,scope="function")):
         row.opted_in=opted_in
         row.consent_source='twilio_keyword'
         row.updated_at=now()
+        if not opted_in:
+            pending=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==row.org_id,IntegrationOutbox.destination=='twilio',IntegrationOutbox.status=='PENDING')).all()
+            expected=('whatsapp:' if channel=='whatsapp' else '')+sender
+            for message_row in pending:
+                if str(message_row.payload.get('to','')).removeprefix('whatsapp:')==sender or str(message_row.payload.get('to',''))==expected:
+                    message_row.status='CANCELLED'
+                    message_row.last_error_type='RecipientOptedOut'
     message='You have been unsubscribed from SupplyMind messages.' if not opted_in else 'You are subscribed to SupplyMind messages.'
     return Response(content='<Response><Message>'+message+'</Message></Response>',media_type='application/xml')
 
