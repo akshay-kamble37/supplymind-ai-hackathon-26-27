@@ -34,7 +34,7 @@ def wait_ui(page):
 def browser_flow(browser,url,tag):
     context=browser.new_context(viewport={'width':1440,'height':900})
     warehouse_group='Products & partners' if tag=='render' else 'Inventory'
-    warehouse_tab='Warehouses' if tag=='render' else 'Warehouse directory'
+    warehouse_tab='Warehouses'
     page=context.new_page();errors=[];http_errors=[]
     page.on('pageerror',lambda exc:errors.append(str(exc)))
     page.on('response',lambda response:http_errors.append((response.status,response.url)) if '/api/v1/' in response.url and response.status>=400 and '/auth/me' not in response.url else None)
