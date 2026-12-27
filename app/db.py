@@ -362,3 +362,28 @@ class PurchaseReceipt(ID,OrgID,Base):
     quantity:Mapped[int]
     created_at:Mapped[int]=mapped_column(default=now)
     __table_args__=(CheckConstraint('quantity > 0'),)
+
+
+class SalesObservation(ID,OrgID,Base):
+    __tablename__='sales_observations'
+    product_id:Mapped[str]=mapped_column(ForeignKey('products.id'))
+    warehouse_id:Mapped[str]=mapped_column(ForeignKey('warehouses.id'))
+    period:Mapped[int]
+    units:Mapped[int]
+    source:Mapped[str]=mapped_column(String(40),default='manual')
+    __table_args__=(UniqueConstraint('org_id','product_id','warehouse_id','period',name='uq_sales_observation_period'),CheckConstraint('period >= 0 AND units >= 0'))
+
+class IntegrationOutbox(ID,OrgID,Base):
+    __tablename__='integration_outbox'
+    event_type:Mapped[str]=mapped_column(String(100))
+    destination:Mapped[str]=mapped_column(String(30))
+    payload:Mapped[dict]=mapped_column(JSON)
+    idempotency_key:Mapped[str]=mapped_column(String(100))
+    status:Mapped[str]=mapped_column(String(20),default='PENDING')
+    attempts:Mapped[int]=mapped_column(default=0)
+    next_attempt_at:Mapped[int]=mapped_column(default=0)
+    last_error_type:Mapped[str|None]=mapped_column(String(80),nullable=True)
+    provider_reference:Mapped[str|None]=mapped_column(String(120),nullable=True)
+    created_at:Mapped[int]=mapped_column(default=now)
+    delivered_at:Mapped[int|None]=mapped_column(nullable=True)
+    __table_args__=(UniqueConstraint('org_id','idempotency_key',name='uq_outbox_org_idempotency'),CheckConstraint('attempts >= 0'),CheckConstraint("status IN ('PENDING','DELIVERED','FAILED','CANCELLED'")))
