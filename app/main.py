@@ -980,7 +980,7 @@ def intelligence_exotel_voice_agent(data:ExotelVoiceCallRequest,ctx=Depends(org_
     callback_token=secrets.token_urlsafe(32)
     stream_url=base.replace('https://','wss://',1)+'/api/v1/integrations/exotel/voice-stream?token='+stream_token
     callback_url=base+'/api/v1/integrations/exotel/status?token='+callback_token
-    detail={'call_sid':None,'recipient':'[redacted]','stream_token_hash':hashlib.sha256(stream_token.encode()).hexdigest(),'stream_expires_at':time.time()+900,'callback_token_hash':hashlib.sha256(callback_token.encode()).hexdigest(),'voice_agent':True}
+    detail={'call_sid':None,'recipient':'[redacted]','stream_token_hash':hashlib.sha256(stream_token.encode()).hexdigest(),'stream_expires_at':time.time()+900,'callback_token_hash':hashlib.sha256(callback_token.encode()).hexdigest(),'voice_agent':True,'recipient_call_consent':True,'sarvam_audio_processing_consent':True,'hosted_llm_transcript_consent':bool(data.allow_hosted_ai_processing)}
     call_audit=Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action='intelligence.exotel_call_started',detail=detail,at=now())
     s.add(call_audit);s.flush()
     from .provider_integrations import exotel_voice_agent_call
