@@ -310,7 +310,7 @@ def join_records(left: list[dict[str, Any]], right: list[dict[str, Any]],
         key=str(row.get(left_key,"")).strip()
         matches=index.get(key,[]) if key else []
         if not matches and how=="left":
-            matches=[{}]
+            matches=[{column:None for column in right_columns}]
         for match in matches:
             merged=dict(row)
             for column,value in match.items():
