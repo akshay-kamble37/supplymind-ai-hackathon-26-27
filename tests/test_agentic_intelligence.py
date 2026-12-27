@@ -46,8 +46,8 @@ def test_inventory_calculators():
 
 
 def test_stockout_risk_compares_cover_with_lead_time():
-    assert stockout_risk(20, 10, 5)["risk_level"] == "MEDIUM"
-    assert stockout_risk(20, 10, 3)["risk_level"] == "LOW"
+    assert stockout_risk(50, 10, 5)["risk_level"] == "MEDIUM"
+    assert stockout_risk(50, 10, 3)["risk_level"] == "LOW"
 
 
 def test_abc_xyz_classification_is_stable():
