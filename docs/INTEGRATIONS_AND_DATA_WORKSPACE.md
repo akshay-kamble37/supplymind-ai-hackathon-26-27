@@ -240,3 +240,8 @@ formula target cells must stay within the bounded exported data range, and
 text cells retain formula-injection protection. Formulas are written as
 formulas and recalculated by Excel-compatible software when opened; SupplyMind
 does not execute or evaluate formulas on the server.
+
+
+Resend hard bounces and complaints are also placed on an organization-scoped
+hashed-recipient suppression list. Subsequent email queue requests for those
+recipients are rejected, preventing accidental repeat sends.
