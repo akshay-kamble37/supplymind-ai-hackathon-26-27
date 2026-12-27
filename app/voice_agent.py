@@ -128,6 +128,13 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
     try:
         async with websockets.connect(stt_uri,additional_headers={"api-subscription-key":key},
                                       open_timeout=8,close_timeout=2,max_size=2_000_000) as stt:
+            async def respond_to_caller(transcript: str, detected: str):
+                reply=await asyncio.to_thread(_assistant_reply,transcript,
+                    detected if detected in SUPPORTED_LANGUAGES else "en-IN",operational_context)
+                reply_language={"or-IN":"od-IN"}.get(detected,detected) if detected in {"en-IN","hi-IN","mr-IN","gu-IN","bn-IN","ta-IN","te-IN","kn-IN","ml-IN","pa-IN","or-IN","od-IN"} else "en-IN"
+                await _speak(websocket,stream_sid,reply,reply_language,
+                             speaker_for(reply_language),send_lock)
+
             async def read_transcripts():
                 nonlocal speak_task
                 while True:
@@ -146,13 +153,9 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
                         transcript=str(event.get("text") or event.get("transcript") or "").strip()
                         detected=str(event.get("language") or language)
                         if not transcript:continue
-                        reply=await asyncio.to_thread(_assistant_reply,transcript,
-                            detected if detected in SUPPORTED_LANGUAGES else "en-IN",operational_context)
-                        reply_language={"or-IN":"od-IN"}.get(detected,detected) if detected in {"en-IN","hi-IN","mr-IN","gu-IN","bn-IN","ta-IN","te-IN","kn-IN","ml-IN","pa-IN","or-IN","od-IN"} else "en-IN"
                         if speak_task and not speak_task.done():
                             speak_task.cancel()
-                        speak_task=asyncio.create_task(_speak(websocket,stream_sid,reply,
-                                                               reply_language,speaker_for(reply_language),send_lock))
+                        speak_task=asyncio.create_task(respond_to_caller(transcript,detected))
                     elif kind=="error" and event.get("is_fatal"):
                         raise RuntimeError("Sarvam speech recognition session failed")
 
