@@ -40,6 +40,7 @@ def integration_status() -> dict[str, dict[str, Any]]:
         model_configured=model_enabled() and bool(chat_model())
         if hosted_enabled() and ai_provider()=="gemini":model_configured=model_configured and bool(os.getenv("GEMINI_API_KEY"))
         elif hosted_enabled():model_configured=model_configured and bool(os.getenv("HOSTED_LLM_API_KEY"))
+        if hosted_enabled():model_configured=model_configured and os.getenv("ALLOW_HOSTED_AI_DATA","false").lower()=="true"
     except Exception:
         model_configured=False
     voice_configured=voice_configured and model_configured
