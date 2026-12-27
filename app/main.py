@@ -963,6 +963,13 @@ def intelligence_exotel_voice_agent(data:ExotelVoiceCallRequest,ctx=Depends(org_
         error(400,'Explicit call confirmation and recipient consent are required')
     if os.getenv('ENABLE_SARVAM','false').lower()!='true' or not os.getenv('SARVAM_API_KEY') or not os.getenv('SARVAM_VOICE_SPEAKER'):
         error(503,'Enable Sarvam and configure SARVAM_VOICE_SPEAKER before starting the voice agent')
+    from .local_model import enabled as model_enabled, chat_model, hosted_enabled, ai_provider
+    if not model_enabled() or not chat_model():
+        error(503,'Enable and configure a local or hosted language model before starting the voice agent')
+    if hosted_enabled() and ai_provider()=='gemini' and not os.getenv('GEMINI_API_KEY'):
+        error(503,'GEMINI_API_KEY is required for hosted Gemini voice responses')
+    if hosted_enabled() and ai_provider()!='gemini' and not os.getenv('HOSTED_LLM_API_KEY'):
+        error(503,'HOSTED_LLM_API_KEY is required for hosted voice responses')
     base=os.getenv('PUBLIC_BASE_URL','').rstrip('/')
     if not base.startswith('https://'):error(503,'A public HTTPS base URL is required for Exotel voice agent')
     stream_token=secrets.token_urlsafe(32)
