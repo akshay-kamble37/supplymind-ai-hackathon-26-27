@@ -110,3 +110,8 @@ The implementation includes governed purchase/receipt/cancellation workflows, si
 - [Architecture and workflow diagrams](docs/ARCHITECTURE.md)
 
 The hosted model and email adapters have been added to source. Credentials, provider activation, recovery drills and production review are separate requirements.
+
+
+## Intelligence workspace
+
+The authenticated application includes a tenant-scoped intelligence workspace at `/static/intelligence.html`. It provides demand forecast baselines and backtesting, inventory policy calculations, CSV/XLSX profiling with cleaned CSV export, supplier scorecards, ABC/XYZ segmentation, multilingual translation and speech generation, provider configuration visibility, and audit history. See [the integration and data workspace guide](docs/INTEGRATIONS_AND_DATA_WORKSPACE.md) for API paths, provider setup and remaining release gates.
