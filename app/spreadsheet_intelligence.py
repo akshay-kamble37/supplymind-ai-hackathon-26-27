@@ -13,7 +13,7 @@ import math
 import re
 import zipfile
 from collections import Counter
-from datetime import datetime
+from datetime import datetime\nfrom statistics import mean, median, pstdev
 from pathlib import PurePosixPath
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -172,6 +172,10 @@ def profile_table(records: list[dict[str, Any]]) -> dict[str, Any]:
             "inferred_type": "number" if nonempty and numeric_count == len(nonempty) else "text",
             "numeric_min": min((x for x in numeric if x is not None), default=None),
             "numeric_max": max((x for x in numeric if x is not None), default=None),
+            "numeric_mean": round(mean([x for x in numeric if x is not None]), 4) if numeric_count else None,
+            "numeric_median": round(median([x for x in numeric if x is not None]), 4) if numeric_count else None,
+            "numeric_stddev": round(pstdev([x for x in numeric if x is not None]), 4) if numeric_count else None,
+            "top_values": [{"value": value, "count": count} for value, count in Counter(nonempty).most_common(5)],
         })
     serialized = [json.dumps(row, sort_keys=True, ensure_ascii=False) for row in records]
     duplicate_count = len(serialized) - len(set(serialized))
