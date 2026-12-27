@@ -17,7 +17,7 @@ SUPPORTED_LANGUAGES={
 }
 
 
-def _assistant_reply(transcript: str, language: str, operational_context: dict[str, Any] | None = None) -> str:
+def _assistant_reply(transcript: str, language: str, operational_context: dict[str, Any] | None = None, history: list[dict[str,str]] | None = None) -> str:
     system=(
         "You are SupplyMind AI's concise supply-chain operations voice assistant. "
         "Respond in the caller's language. Help explain inventory, procurement, "
@@ -37,6 +37,7 @@ def _assistant_reply(transcript: str, language: str, operational_context: dict[s
                 "model":chat_model(),
                 "temperature":0.2,"max_tokens":220,
                 "messages":[{"role":"system","content":system},
+                            *(history or [])[-8:],
                             {"role":"user","content":transcript}],
             },timeout=8)
             answer=result.get("choices",[{}])[0].get("message",{}).get("content","")
@@ -124,6 +125,7 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
     await websocket.accept()
     send_lock=asyncio.Lock()
     speak_task:asyncio.Task|None=None
+    conversation_history:list[dict[str,str]]=[]
     stream_sid=""
     try:
         async with websockets.connect(stt_uri,additional_headers={"api-subscription-key":key},
@@ -136,8 +138,11 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
                         await stt.send(json.dumps({"event":"ping"}))
 
             async def respond_to_caller(transcript: str, detected: str):
+                conversation_history.append({"role":"user","content":transcript[:1800]})
                 reply=await asyncio.to_thread(_assistant_reply,transcript,
-                    detected if detected in SUPPORTED_LANGUAGES else "en-IN",operational_context)
+                    detected if detected in SUPPORTED_LANGUAGES else "en-IN",operational_context,conversation_history[:-1])
+                conversation_history.append({"role":"assistant","content":reply[:1800]})
+                if len(conversation_history)>10:del conversation_history[:-10]
                 reply_language={"or-IN":"od-IN"}.get(detected,detected) if detected in {"en-IN","hi-IN","mr-IN","gu-IN","bn-IN","ta-IN","te-IN","kn-IN","ml-IN","pa-IN","or-IN","od-IN"} else "en-IN"
                 await _speak(websocket,stream_sid,reply,reply_language,
                              speaker_for(reply_language),send_lock)
