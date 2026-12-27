@@ -204,3 +204,29 @@ not executable Excel formulas or native pivot-table objects. Formula cells
 remain cached-value-only and are never evaluated. The Digital Twin and
 standalone scenario simulation items have been removed from promoted
 navigation; existing backend modules have not been deleted.
+
+
+## Exotel multilingual voice agent
+
+A separate consent-gated voice-agent route now uses Exotel's bidirectional
+Connect Voice AI stream. The backend authenticates each WebSocket with a
+per-call random token, forwards in-memory 8 kHz PCM frames to Sarvam Saaras v4
+realtime STT, passes final transcripts to the configured SupplyMind model,
+and streams Bulbul v4 Flash linear16 audio back to Exotel. It supports
+interruption handling via Exotel clear messages and Sarvam VAD events.
+Audio/transcripts are not persisted. Recording is explicitly disabled.
+
+Required configuration: `ENABLE_EXOTEL=true`, `ENABLE_SARVAM=true`,
+`EXOTEL_ACCOUNT_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN`,
+`EXOTEL_CALLER_ID`, `SARVAM_API_KEY`, `SARVAM_VOICE_SPEAKER`,
+`PUBLIC_BASE_URL` (public HTTPS), plus a hosted or local LLM enabled for
+natural-language responses. Choose a Bulbul speaker valid for the selected
+language. Unsupported TTS languages fall back to English; the STT language
+may be set to `auto` or a supported Indian language. Real call and streaming
+verification requires valid provider accounts and a reachable WSS deployment.
+
+The implementation follows Exotel's documented bidirectional media protocol
+and 8 kHz linear16 audio framing, and Sarvam's realtime Saaras and Bulbul
+streaming message contracts. See [Exotel WebSocket protocol](https://developer.exotel.com/docs/agentstream/websocket-protocol),
+[Sarvam realtime STT](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming)
+and [Sarvam streaming TTS](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/streaming-api/web-socket).
