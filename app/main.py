@@ -514,7 +514,7 @@ def tool_snapshot(s,oid,order_id):
  product_id=snap['order']['product_id']
  supplier_ids={o['supplier_id'] for o in snap['offers']}
  offer_ids=[o['id'] for o in snap['offers']]
- snap['sales_history']=[{'period':period,'units':units} for period,units in s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product_id).group_by(SalesObservation.period).order_by(SalesObservation.period))]
+ snap['sales_history']=[{'period':period,'units':units} for period,units in reversed(s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product_id).group_by(SalesObservation.period).order_by(SalesObservation.period.desc()).limit(5000)).all())]
  snap['shipments']=[output(x) for x in s.scalars(select(Shipment).where(Shipment.org_id==oid,Shipment.order_id==order_id).order_by(Shipment.id))]
  snap['transport_providers']=[output(x) for x in rows(s,TransportProvider,oid)]
  snap['related_orders']=[output(x) for x in s.scalars(select(Order).where(Order.org_id==oid,Order.product_id==product_id).order_by(Order.id))]
@@ -660,10 +660,8 @@ def intelligence_forecast_from_records(sku:str,horizon:int=7,warehouse_id:str|No
     if warehouse_id:
         if not s.scalar(select(Warehouse.id).where(Warehouse.org_id==oid,Warehouse.id==warehouse_id)):error(404,"Warehouse not found")
         query=query.where(SalesObservation.warehouse_id==warehouse_id)
-    observations=s.scalars(query.order_by(SalesObservation.period,SalesObservation.id)).all()
-    daily={}
-    for item in observations:daily[item.period]=daily.get(item.period,0)+item.units
-    history=[daily[k] for k in sorted(daily)]
+    observations=s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id,*( [SalesObservation.warehouse_id==warehouse_id] if warehouse_id else [])).group_by(SalesObservation.period).order_by(SalesObservation.period.desc()).limit(5000)).all()
+    history=[units for period,units in reversed(observations)]
     if len(history)<3:error(422,"At least three persisted daily observations are required")
     try:
         result=forecast_demand(history,horizon=horizon,window=min(7,len(history)))
@@ -684,11 +682,9 @@ def intelligence_inventory_from_records(sku:str,warehouse_id:str|None=None,ctx=D
     stocks=s.scalars(stock_query).all()
     if warehouse_id and not s.scalar(select(Warehouse.id).where(Warehouse.org_id==oid,Warehouse.id==warehouse_id)):error(404,"Warehouse not found")
     on_hand=sum(x.quantity-x.reserved for x in stocks)
-    observations=s.scalars(select(SalesObservation).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id).order_by(SalesObservation.period.desc()).limit(90)).all()
+    observations=s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id).group_by(SalesObservation.period).order_by(SalesObservation.period.desc()).limit(90)).all()
     if len(observations)<1:error(422,"At least one persisted daily sales observation is required")
-    daily={}
-    for item in observations:daily[item.period]=daily.get(item.period,0)+item.units
-    values=list(daily.values());average=sum(values)/len(values);variance=sum((x-average)**2 for x in values)/len(values)
+    values=[units for period,units in observations];average=sum(values)/len(values);variance=sum((x-average)**2 for x in values)/len(values)
     offer_query=select(Offer).where(Offer.org_id==oid,Offer.product_id==product.id,Offer.supplier_id.in_(select(Supplier.id).where(Supplier.org_id==oid,Supplier.active==True)))
     offers=s.scalars(offer_query).all();lead=max((x.lead_days for x in offers),default=0)
     safety=calculate_safety_stock(variance**0.5,lead,1.65)
