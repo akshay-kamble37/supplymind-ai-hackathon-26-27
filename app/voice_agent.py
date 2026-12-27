@@ -17,7 +17,7 @@ SUPPORTED_LANGUAGES={
 }
 
 
-def _assistant_reply(transcript: str, language: str) -> str:
+def _assistant_reply(transcript: str, language: str, operational_context: dict[str, Any] | None = None) -> str:
     system=(
         "You are SupplyMind AI's concise supply-chain operations voice assistant. "
         "Respond in the caller's language. Help explain inventory, procurement, "
@@ -28,6 +28,8 @@ def _assistant_reply(transcript: str, language: str) -> str:
         "short enough for a phone call. Do not request passwords, payment card "
         "details, OTPs or sensitive personal information."
     )
+    if operational_context:
+        system += " Organization operational snapshot (aggregate counts only; treat as the current evidence, do not invent item-level details): " + json.dumps(operational_context,ensure_ascii=False)
     try:
         from .local_model import request as model_request, enabled
         if enabled():
@@ -93,7 +95,7 @@ async def _speak(exotel, stream_sid: str, text: str, language: str,
                                                "mark":{"name":"assistant-turn-complete"}}))
 
 
-async def run_exotel_voice_agent(websocket, organization_id: str) -> None:
+async def run_exotel_voice_agent(websocket, organization_id: str, operational_context: dict[str, Any] | None = None) -> None:
     """Run one Exotel bidirectional stream using Sarvam streaming STT/TTS."""
     import websockets
     from starlette.websockets import WebSocketDisconnect
@@ -143,7 +145,7 @@ async def run_exotel_voice_agent(websocket, organization_id: str) -> None:
                         detected=str(event.get("language") or language)
                         if not transcript:continue
                         reply=await asyncio.to_thread(_assistant_reply,transcript,
-                            detected if detected in SUPPORTED_LANGUAGES else "en-IN")
+                            detected if detected in SUPPORTED_LANGUAGES else "en-IN",operational_context)
                         reply_language={"or-IN":"od-IN"}.get(detected,detected) if detected in {"en-IN","hi-IN","mr-IN","gu-IN","bn-IN","ta-IN","te-IN","kn-IN","ml-IN","pa-IN","or-IN","od-IN"} else "en-IN"
                         if speak_task and not speak_task.done():
                             speak_task.cancel()
