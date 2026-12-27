@@ -158,3 +158,40 @@ Executive reporting now also has a tenant-scoped PDF export endpoint. The PDF
 contains the same operational KPI snapshot, aggregate shortage attention list
 and explicit calculation limitations as the JSON report. It is an operational
 brief, not a statutory financial statement.
+
+
+## Document OCR and invoice reconciliation
+
+The PDF endpoint accepts an explicit `X-Enable-OCR: true` request flag.
+OCR runs only when `ENABLE_LOCAL_OCR=true` is also configured and the host
+has the Tesseract binary plus Pillow and pytesseract installed. It extracts
+embedded PDF images locally; it does not send document content to a hosted OCR
+service. OCR output is a suggestion and must be reviewed. If these prerequisites
+are absent, the endpoint returns a clear validation/service error rather than
+pretending OCR succeeded.
+
+The invoice reconciliation endpoint compares a user-entered invoice total
+(in paise) against one organization-scoped persisted purchase record. It
+returns the variance, tolerance and a MATCHED or REVIEW_REQUIRED status. It
+does not validate tax lines, supplier identity, line-item quantities, goods
+receipts or payment status, and it never posts accounting or purchasing changes.
+
+## Exotel and Resend callbacks
+
+Exotel outbound calls now request answered and terminal StatusCallback events.
+The callback URL contains a per-call random bearer token; only its SHA-256 hash
+is stored with the call-start audit record. Callback events are matched to that
+call, deduplicated by call/status and stored as audit events. Configure
+`PUBLIC_BASE_URL` to the public HTTPS deployment URL. The callback is not
+claimed to be cryptographically signed by Exotel; its per-call URL token is
+the application-level verification mechanism. Exotel documents StatusCallback,
+CallSid and terminal status values in its [webhook documentation](https://developer.exotel.com/docs/references/webhooks/).
+
+Resend webhooks use Svix v1 signature verification, including timestamp
+replay bounds. Delivery events transition matching outbox messages from SENT
+to DELIVERED; bounce and complaint events mark them FAILED. Configure
+`RESEND_WEBHOOK_SECRET` from the Resend webhook endpoint secret. Provider
+delivery callbacks must be configured before enabling live operational email.
+
+LLM request spans now record provider/model, endpoint, prompt character count
+and outcome only. Prompt and response content are deliberately excluded.
