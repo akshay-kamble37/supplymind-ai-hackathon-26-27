@@ -3,7 +3,7 @@ import base64, hashlib, hmac, json, time, urllib.parse
 
 from app.provider_integrations import (
     integration_status, sarvam_translate, sarvam_text_to_speech,
-    exotel_outbound_call, send_resend_email, verify_resend_webhook,
+    exotel_outbound_call, exotel_voice_agent_call, send_resend_email, verify_resend_webhook,
 )
 from app.observability import trace_operation
 
@@ -110,3 +110,29 @@ def test_exotel_call_includes_status_callback(monkeypatch):
     assert captured["form"]["StatusCallbackContentType"]==["application/json"]
 
 
+
+
+def test_exotel_voice_agent_uses_bidirectional_stream_without_recording(monkeypatch):
+    import app.provider_integrations as providers
+    monkeypatch.setenv("ENABLE_EXOTEL","true")
+    monkeypatch.setenv("EXOTEL_ACCOUNT_SID","sid")
+    monkeypatch.setenv("EXOTEL_API_KEY","key")
+    monkeypatch.setenv("EXOTEL_API_TOKEN","token")
+    monkeypatch.setenv("EXOTEL_CALLER_ID","08000000000")
+    monkeypatch.setenv("EXOTEL_API_HOST","api.in.exotel.com")
+    captured={}
+    class FakeResponse:
+        status=200
+        def __enter__(self):return self
+        def __exit__(self,*args):return False
+        def read(self,n):return b'{"Call":{"Sid":"voice_123"}}'
+    def fake_urlopen(request,timeout):
+        captured["form"]=urllib.parse.parse_qs(request.data.decode())
+        return FakeResponse()
+    monkeypatch.setattr(providers.urllib.request,"urlopen",fake_urlopen)
+    result=exotel_voice_agent_call("+919876543210","wss://example.com/voice?token=secret",
+        "https://example.com/status?token=callback",approved=True)
+    assert result["response"]["Call"]["Sid"]=="voice_123"
+    assert captured["form"]["StreamType"]==["bidirectional"]
+    assert captured["form"]["Record"]==["false"]
+    assert captured["form"]["StatusCallbackEvents[]"]==["answered","terminal"]
