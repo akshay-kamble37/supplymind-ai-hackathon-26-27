@@ -797,7 +797,7 @@ async def intelligence_spreadsheet_workbook(request:Request,ctx=Depends(org_cont
     content=await request.body()
     try:
         sheets=await asyncio.to_thread(intelligence_read_xlsx_all,content)
-        result={'sheet_count':len(sheets),'sheets':{name:{'profile':profile_table(records),'suggested_columns':suggest_supply_chain_columns(records),'cleaning_preview':clean_records(records)} for name,records in sheets.items()}}
+        result=await asyncio.to_thread(lambda:{'sheet_count':len(sheets),'sheets':{name:{'profile':profile_table(records),'suggested_columns':suggest_supply_chain_columns(records),'cleaning_preview':clean_records(records)} for name,records in sheets.items()}})
     except ValueError as exc:
         error(422,str(exc))
     audit(s,ctx,'intelligence.spreadsheet_workbook_profiled',{'sheet_count':len(sheets),'sheet_names':list(sheets)[:20]})
@@ -823,7 +823,7 @@ async def intelligence_spreadsheet_join(request:Request,ctx=Depends(org_context,
         left_name=request.headers.get('x-left-sheet','')
         right_name=request.headers.get('x-right-sheet','')
         if left_name not in sheets or right_name not in sheets:error(422,'Select existing worksheet names')
-        result=intelligence_join_records(sheets[left_name],sheets[right_name],request.headers.get('x-left-key',''),request.headers.get('x-right-key',''),request.headers.get('x-join-type','left'))
+        result=await asyncio.to_thread(intelligence_join_records,sheets[left_name],sheets[right_name],request.headers.get('x-left-key',''),request.headers.get('x-right-key',''),request.headers.get('x-join-type','left'))
     except ValueError as exc:error(422,str(exc))
     audit(s,ctx,'intelligence.spreadsheet_joined',{'left_sheet':left_name,'right_sheet':right_name,'result_rows':result['result_rows']})
     return result
@@ -837,7 +837,7 @@ async def intelligence_spreadsheet_pivot(request:Request,ctx=Depends(org_context
         sheets=await asyncio.to_thread(intelligence_read_xlsx_all,content)
         sheet_name=request.headers.get('x-sheet-name','')
         if sheet_name not in sheets:error(422,'Select an existing worksheet name')
-        result=intelligence_pivot_records(sheets[sheet_name],request.headers.get('x-group-by',''),request.headers.get('x-sum-column') or None)
+        result=await asyncio.to_thread(intelligence_pivot_records,sheets[sheet_name],request.headers.get('x-group-by',''),request.headers.get('x-sum-column') or None)
     except ValueError as exc:error(422,str(exc))
     audit(s,ctx,'intelligence.spreadsheet_pivoted',{'sheet_name':sheet_name,'groups':result['groups']})
     return result
