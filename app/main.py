@@ -1,4 +1,5 @@
 import os, hashlib, json, secrets, time, re, logging
+from html import escape as html_escape
 from contextlib import asynccontextmanager
 from pathlib import Path
 from argon2 import PasswordHasher
@@ -578,6 +579,13 @@ class CommunicationConsentRequest(Schema):
     consent_confirmed:bool=False
     consent_source:str=Field(min_length=1,max_length=80)
 
+class OperationalEmailRequest(Schema):
+    recipient:str=Field(min_length=5,max_length=254)
+    subject:str=Field(min_length=1,max_length=200)
+    body:str=Field(min_length=1,max_length=10000)
+    idempotency_key:str=Field(min_length=8,max_length=100)
+    confirm_send:bool=False
+
 class OperationalMessageRequest(Schema):
     channel:str=Field(pattern="^(sms|whatsapp)$")
     recipient:str=Field(min_length=9,max_length=32)
@@ -955,11 +963,30 @@ def communication_queue_message(data:OperationalMessageRequest,ctx=Depends(org_c
     audit(s,ctx,'communication.message_queued',{'outbox_id':row.id,'channel':data.channel,'recipient_hash':key,'body_characters':len(data.body)})
     return {'outbox_id':row.id,'status':'PENDING','channel':data.channel,'delivery':'queued; worker and provider configuration required'}
 
+
+@app.post(P+'/communications/emails',status_code=202)
+def communication_queue_email(data:OperationalEmailRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager'})
+    if not data.confirm_send:error(422,'Explicit email queue confirmation is required')
+    recipient=data.recipient.strip().lower()
+    if not re.fullmatch(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\\.[A-Z0-9-]+)+",recipient,re.I):error(422,'A valid email recipient is required')
+    idem='resend:'+data.idempotency_key
+    payload={'to':recipient,'subject':data.subject.strip(),'html':'<pre style="white-space:pre-wrap;font-family:Arial,sans-serif">'+html_escape(data.body)+'</pre>'}
+    prior=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.idempotency_key==idem))
+    if prior:
+        if prior.payload!=payload:error(409,'Idempotency key was already used with different email content')
+        return {'outbox_id':prior.id,'status':prior.status,'duplicate_request':True}
+    row=IntegrationOutbox(org_id=ctx[1].org_id,event_type='communication.email_requested',destination='resend',payload=payload,idempotency_key=idem,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
+    s.add(row);s.flush()
+    audit(s,ctx,'communication.email_queued',{'outbox_id':row.id,'recipient_domain':recipient.rsplit('@',1)[-1],'subject_characters':len(data.subject),'body_characters':len(data.body)})
+    return {'outbox_id':row.id,'status':'PENDING','delivery':'queued; Resend worker and verified sender required'}
+
+
 @app.get(P+'/communications/outbox')
 def communication_outbox(limit:int=Query(default=30,ge=1,le=100),ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager','auditor'})
-    rows=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.destination=='twilio').order_by(IntegrationOutbox.created_at.desc()).limit(limit)).all()
-    return {'messages':[{'id':x.id,'event_type':x.event_type,'status':x.status,'attempts':x.attempts,'created_at':x.created_at,'delivered_at':x.delivered_at,'last_error_type':x.last_error_type} for x in rows]}
+    rows=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.destination.in_(('twilio','resend'))).order_by(IntegrationOutbox.created_at.desc()).limit(limit)).all()
+    return {'messages':[{'id':x.id,'destination':x.destination,'event_type':x.event_type,'status':x.status,'attempts':x.attempts,'created_at':x.created_at,'delivered_at':x.delivered_at,'last_error_type':x.last_error_type} for x in rows]}
 
 
 async def _verified_twilio_form(request:Request):
