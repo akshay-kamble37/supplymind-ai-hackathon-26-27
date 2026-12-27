@@ -214,3 +214,44 @@ def verify_resend_webhook(raw: bytes, headers: dict[str, str], secret: str,
                    for part in signatures.split() if part.startswith("v1,") and "," in part)
     except (ValueError,TypeError):
         return False
+
+
+def exotel_voice_agent_call(to_number: str, stream_url: str,
+                            status_callback: str | None = None,
+                            approved: bool = False) -> dict:
+    """Start an Exotel Connect Voice AI bidirectional WebSocket call."""
+    if not approved or os.getenv("ENABLE_EXOTEL","false").lower()!="true":
+        raise RuntimeError("Voice calling requires explicit approval and ENABLE_EXOTEL")
+    sid=os.getenv("EXOTEL_ACCOUNT_SID","")
+    key=os.getenv("EXOTEL_API_KEY","")
+    token=os.getenv("EXOTEL_API_TOKEN","")
+    caller_id=os.getenv("EXOTEL_CALLER_ID","")
+    host=os.getenv("EXOTEL_API_HOST","api.in.exotel.com")
+    if host not in {"api.in.exotel.com","api.exotel.com"}:
+        raise ValueError("Unsupported Exotel API host")
+    if not all((sid,key,token,caller_id)):
+        raise RuntimeError("Exotel credentials and caller ID are required")
+    import re
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}",to_number or ""):
+        raise ValueError("Destination number must use E.164 format")
+    if not stream_url.startswith("wss://") or len(stream_url)>1200:
+        raise ValueError("Voice agent requires a public secure WebSocket URL")
+    fields=[("From",to_number),("CallerId",caller_id),("StreamUrl",stream_url),
+            ("StreamType","bidirectional"),("Record","false")]
+    if status_callback:
+        if not status_callback.startswith("https://"):
+            raise ValueError("Status callback must use HTTPS")
+        fields.extend([("StatusCallback",status_callback),("StatusCallbackEvents[]","answered"),
+                       ("StatusCallbackEvents[]","terminal"),("StatusCallbackContentType","application/json")])
+    request=urllib.request.Request(
+        f"https://{host}/v1/Accounts/{sid}/Calls/connect.json",
+        data=urllib.parse.urlencode(fields).encode(),
+        headers={"Authorization":"Basic "+base64.b64encode((key+":"+token).encode()).decode(),
+                 "Content-Type":"application/x-www-form-urlencoded"},method="POST")
+    try:
+        with urllib.request.urlopen(request,timeout=15) as response:
+            return {"status_code":response.status,"response":json.loads(response.read(256_000))}
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Exotel voice call request failed with HTTP {exc.code}") from None
+    except (urllib.error.URLError,TimeoutError,ValueError):
+        raise RuntimeError("Exotel voice service is temporarily unavailable") from None
