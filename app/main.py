@@ -682,7 +682,7 @@ def intelligence_inventory_from_records(sku:str,warehouse_id:str|None=None,ctx=D
     stocks=s.scalars(stock_query).all()
     if warehouse_id and not s.scalar(select(Warehouse.id).where(Warehouse.org_id==oid,Warehouse.id==warehouse_id)):error(404,"Warehouse not found")
     on_hand=sum(x.quantity-x.reserved for x in stocks)
-    observations=s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id).group_by(SalesObservation.period).order_by(SalesObservation.period.desc()).limit(90)).all()
+    observations=s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id,*( [SalesObservation.warehouse_id==warehouse_id] if warehouse_id else [])).group_by(SalesObservation.period).order_by(SalesObservation.period.desc()).limit(90)).all()
     if len(observations)<1:error(422,"At least one persisted daily sales observation is required")
     values=[units for period,units in observations];average=sum(values)/len(values);variance=sum((x-average)**2 for x in values)/len(values)
     offer_query=select(Offer).where(Offer.org_id==oid,Offer.product_id==product.id,Offer.supplier_id.in_(select(Supplier.id).where(Supplier.org_id==oid,Supplier.active==True)))
