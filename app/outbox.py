@@ -11,6 +11,8 @@ def dispatch_due(session, limit: int = 10) -> int:
         enabled.append("n8n")
     if os.getenv("ENABLE_TWILIO_MESSAGING", "false").lower() == "true":
         enabled.append("twilio")
+    if os.getenv("ENABLE_RESEND_OPERATIONS", "false").lower() == "true":
+        enabled.append("resend")
     if not enabled:
         return 0
     rows=session.scalars(
@@ -30,6 +32,15 @@ def dispatch_due(session, limit: int = 10) -> int:
                 row.provider_reference=str(response.get("executionId") or response.get("id") or "")[:120] or None
                 row.status="DELIVERED"
                 row.delivered_at=now()
+                row.last_error_type=None
+                delivered+=1
+            elif row.destination=="resend":
+                from .provider_integrations import send_resend_email
+                result=send_resend_email(row.payload["to"],row.payload["subject"],row.payload["html"],approved=True,idempotency_key=row.idempotency_key)
+                response=result.get("response",{})
+                row.provider_reference=str(response.get("id") or "")[:120] or None
+                row.status="SENT"
+                row.delivered_at=None
                 row.last_error_type=None
                 delivered+=1
             elif row.destination=="twilio":
