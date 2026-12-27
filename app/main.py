@@ -1006,7 +1006,13 @@ async def exotel_voice_stream(websocket:WebSocket,s=Depends(db,scope="function")
     if not matched:
         await websocket.close(code=1008,reason='Unknown voice session');return
     from .voice_agent import run_exotel_voice_agent
-    await run_exotel_voice_agent(websocket,matched.org_id)
+    stock_units=s.scalar(select(func.coalesce(func.sum(Stock.quantity-Stock.reserved),0)).where(Stock.org_id==matched.org_id)) or 0
+    product_count=s.scalar(select(func.count(Product.id)).where(Product.org_id==matched.org_id)) or 0
+    open_orders=s.scalar(select(func.count(Order.id)).where(Order.org_id==matched.org_id,Order.status=='OPEN')) or 0
+    active_shipments=s.scalar(select(func.count(Shipment.id)).where(Shipment.org_id==matched.org_id,Shipment.status.in_(['PLANNED','IN_TRANSIT','DELAYED']))) or 0
+    open_disruptions=s.scalar(select(func.count(Disruption.id)).where(Disruption.org_id==matched.org_id,Disruption.status=='OPEN')) or 0
+    context={'products':product_count,'available_stock_units':int(stock_units),'open_orders':open_orders,'active_shipments':active_shipments,'open_disruptions':open_disruptions}
+    await run_exotel_voice_agent(websocket,matched.org_id,context)
 
 
 @app.post('/api/v1/integrations/resend/webhook')
