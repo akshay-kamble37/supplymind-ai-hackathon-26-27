@@ -132,12 +132,12 @@ async def run_exotel_voice_agent(websocket, organization_id: str) -> None:
                             async with send_lock:
                                 await websocket.send_text(json.dumps({"event":"clear","stream_sid":stream_sid}))
                     elif kind=="transcript.final":
-                        transcript=str(event.get("transcript") or "").strip()
+                        transcript=str(event.get("text") or event.get("transcript") or "").strip()
                         detected=str(event.get("language") or language)
                         if not transcript:continue
                         reply=await asyncio.to_thread(_assistant_reply,transcript,
                             detected if detected in SUPPORTED_LANGUAGES else "en-IN")
-                        reply_language=detected if detected in SUPPORTED_LANGUAGES else "en-IN"
+                        reply_language={"or-IN":"od-IN"}.get(detected,detected) if detected in {"en-IN","hi-IN","mr-IN","gu-IN","bn-IN","ta-IN","te-IN","kn-IN","ml-IN","pa-IN","or-IN","od-IN"} else "en-IN"
                         if speak_task and not speak_task.done():
                             speak_task.cancel()
                         speak_task=asyncio.create_task(_speak(websocket,stream_sid,reply,
