@@ -195,3 +195,12 @@ delivery callbacks must be configured before enabling live operational email.
 
 LLM request spans now record provider/model, endpoint, prompt character count
 and outcome only. Prompt and response content are deliberately excluded.
+
+
+The Excel Copilot also supports bounded one-to-many left/inner joins between
+two worksheets (maximum 50,000 result rows) and deterministic grouped pivot
+summaries (count plus optional numeric sum). These are generated summaries,
+not executable Excel formulas or native pivot-table objects. Formula cells
+remain cached-value-only and are never evaluated. The Digital Twin and
+standalone scenario simulation items have been removed from promoted
+navigation; existing backend modules have not been deleted.
