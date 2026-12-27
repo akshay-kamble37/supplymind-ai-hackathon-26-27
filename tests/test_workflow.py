@@ -860,3 +860,25 @@ def test_resend_email_queue_is_confirmed_and_idempotent(setup):
  assert first['outbox_id']==second['outbox_id'] and second['duplicate_request'] is True
  changed=dict(message);changed['body']='Changed'
  post(a,root+'/communications/emails',changed,409)
+
+
+def test_n8n_outbox_waits_for_signed_completion_callback(setup,monkeypatch):
+ from app.db import IntegrationOutbox,now
+ from app import outbox
+ a,f,o,root,order=setup
+ org_id=root.split('/')[2]
+ monkeypatch.setenv('ENABLE_N8N_WEBHOOKS','true')
+ monkeypatch.setattr(outbox,'trigger_n8n_webhook',lambda payload,approved: {'response':{'executionId':'exec-123'}})
+ with Session.begin() as s:
+  row=IntegrationOutbox(org_id=org_id,event_type='test.workflow',destination='n8n',payload={'event':'test'},idempotency_key='n8n-test-0001',status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
+  s.add(row);s.flush();outbox_id=row.id
+ with Session.begin() as s:
+  assert outbox.dispatch_due(s)==1
+ with Session.begin() as s:
+  row=s.get(IntegrationOutbox,outbox_id)
+  assert row.status=='SENT' and row.delivered_at is None and row.provider_reference=='exec-123'
+  assert outbox.accept_callback(s,{'outbox_id':outbox_id,'execution_id':'exec-123','status':'success'})['status']=='DELIVERED'
+ with Session.begin() as s:
+  assert outbox.accept_callback(s,{'outbox_id':outbox_id,'execution_id':'exec-123','status':'success'})['status']=='DELIVERED'
+  with pytest.raises(ValueError):
+   outbox.accept_callback(s,{'outbox_id':outbox_id,'execution_id':'wrong','status':'failure'})
