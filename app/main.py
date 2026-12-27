@@ -977,7 +977,7 @@ def intelligence_exotel_voice_agent(data:ExotelVoiceCallRequest,ctx=Depends(org_
     callback_token=secrets.token_urlsafe(32)
     stream_url=base.replace('https://','wss://',1)+'/api/v1/integrations/exotel/voice-stream?token='+stream_token
     callback_url=base+'/api/v1/integrations/exotel/status?token='+callback_token
-    detail={'call_sid':None,'recipient':'[redacted]','stream_token_hash':hashlib.sha256(stream_token.encode()).hexdigest(),'callback_token_hash':hashlib.sha256(callback_token.encode()).hexdigest(),'voice_agent':True}
+    detail={'call_sid':None,'recipient':'[redacted]','stream_token_hash':hashlib.sha256(stream_token.encode()).hexdigest(),'stream_expires_at':time.time()+900,'callback_token_hash':hashlib.sha256(callback_token.encode()).hexdigest(),'voice_agent':True}
     call_audit=Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action='intelligence.exotel_call_started',detail=detail,at=now())
     s.add(call_audit);s.flush()
     from .provider_integrations import exotel_voice_agent_call
@@ -1003,8 +1003,8 @@ async def exotel_voice_stream(websocket:WebSocket,s=Depends(db,scope="function")
     token_hash=hashlib.sha256(token.encode()).hexdigest()
     candidates=s.scalars(select(Audit).where(Audit.action=='intelligence.exotel_call_started').order_by(Audit.at.desc()).limit(500)).all()
     matched=next((x for x in candidates if secrets.compare_digest(str(x.detail.get('stream_token_hash','')),token_hash)),None)
-    if not matched:
-        await websocket.close(code=1008,reason='Unknown voice session');return
+    if not matched or float(matched.detail.get('stream_expires_at',0))<time.time():
+        await websocket.close(code=1008,reason='Unknown or expired voice session');return
     from .voice_agent import run_exotel_voice_agent
     stock_units=s.scalar(select(func.coalesce(func.sum(Stock.quantity-Stock.reserved),0)).where(Stock.org_id==matched.org_id)) or 0
     product_count=s.scalar(select(func.count(Product.id)).where(Product.org_id==matched.org_id)) or 0
