@@ -264,7 +264,8 @@ def build_xlsx(records: list[dict[str, Any]], sheet_name: str = "SupplyMind") ->
         from openpyxl import Workbook
         workbook = Workbook(write_only=True)
         sheet = workbook.create_sheet(title=re.sub(r"[^A-Za-z0-9 _-]", "", sheet_name)[:31] or "SupplyMind")
-        sheet.append(columns)
+        safe_columns=[("'"+str(column) if str(column).startswith(("=","+","-","@","\\t","\\r")) else str(column))[:MAX_CELL_CHARS] for column in columns]
+        sheet.append(safe_columns)
         for record in records:
             values = []
             for key in columns:
@@ -372,7 +373,8 @@ def build_xlsx_with_formulas(records: list[dict[str, Any]],
         sheet=workbook.active
         sheet.title=re.sub(r"[^A-Za-z0-9 _-]","",sheet_name)[:31] or "SupplyMind"
         columns=list(records[0])
-        sheet.append(columns)
+        safe_columns=[("'"+str(column) if str(column).startswith(("=","+","-","@","\\t","\\r")) else str(column))[:MAX_CELL_CHARS] for column in columns]
+        sheet.append(safe_columns)
         for record in records:
             safe_values=[]
             for key in columns:
