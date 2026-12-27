@@ -89,3 +89,33 @@ standard deviation and frequent values alongside missingness and duplicates.
 The new `0018_sales_outbox` migration adds sales observations, integration
 outbox and communication-consent tables. Hosted readiness now requires
 `0018_sales_outbox`; apply the migration before deploying this revision.
+
+
+## Operational communication endpoints
+
+- `POST /api/v1/organizations/{org_id}/communications/consent` stores a
+  tenant-scoped hashed recipient reference. Opt-in requires
+  `consent_confirmed=true`; opt-out does not.
+- `POST /api/v1/organizations/{org_id}/communications/messages` queues an
+  SMS/WhatsApp message only when the matching consent is active. Admin/manager
+  permission, `confirm_send=true`, and a unique idempotency key are required.
+- `GET /api/v1/organizations/{org_id}/communications/outbox` returns delivery
+  state without exposing phone numbers or message bodies.
+- Twilio inbound and delivery webhooks are signature-verified using
+  `TWILIO_AUTH_TOKEN` and the exact public URL. Set `PUBLIC_BASE_URL` to the
+  public HTTPS backend origin. STOP-family keywords revoke every matching
+  tenant consent; START-family keywords re-enable only an unambiguous matching
+  tenant record.
+- Provider acceptance is recorded as `SENT`; only the signed delivery callback
+  advances it to `DELIVERED`. Ambiguous Twilio API failures are not retried
+  automatically to avoid duplicate customer messages.
+
+## Current analysis limitations
+
+PDF extraction reads embedded text only; it is not OCR and does not validate
+invoice totals, tax treatment or purchase-order reconciliation. Spreadsheet
+analysis includes descriptive statistics, frequent values, missingness,
+duplicate detection and CSV-safe cleaning export. Full multi-sheet workbook
+joins, formula authoring/evaluation, pivot-table creation and XLSX export are
+not yet implemented. Executive reporting is deterministic and based on
+available tenant records; it is not a financial ledger or external-data feed.
