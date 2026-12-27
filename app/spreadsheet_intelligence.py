@@ -281,3 +281,63 @@ def build_xlsx(records: list[dict[str, Any]], sheet_name: str = "SupplyMind") ->
         raise
     except Exception:
         raise ValueError("Could not generate XLSX export") from None
+
+
+def join_records(left: list[dict[str, Any]], right: list[dict[str, Any]],
+                 left_key: str, right_key: str, how: str = "left") -> dict[str, Any]:
+    """Bounded deterministic one-to-many join; duplicate matches are preserved."""
+    if how not in {"left","inner"}:
+        raise ValueError("Join type must be left or inner")
+    if not left or not right or len(left)>MAX_ROWS or len(right)>MAX_ROWS:
+        raise ValueError("Both join sheets must contain 1 to 50,000 rows")
+    if left_key not in left[0] or right_key not in right[0]:
+        raise ValueError("Join key column was not found")
+    right_columns=list(right[0])
+    index={}
+    for row in right:
+        key=str(row.get(right_key,"")).strip()
+        if key:
+            index.setdefault(key,[]).append(row)
+    output=[]
+    for row in left:
+        key=str(row.get(left_key,"")).strip()
+        matches=index.get(key,[]) if key else []
+        if not matches and how=="left":
+            matches=[{}]
+        for match in matches:
+            merged=dict(row)
+            for column,value in match.items():
+                target=column if column not in merged else "right_"+column
+                if target in merged:
+                    raise ValueError("Join creates duplicate output columns; rename a source column")
+                merged[target]=value
+            output.append(merged)
+            if len(output)>MAX_ROWS:
+                raise ValueError("Join result exceeds 50,000 rows")
+    return {"join_type":how,"left_key":left_key,"right_key":right_key,
+            "left_rows":len(left),"right_rows":len(right),
+            "matched_left_rows":sum(1 for row in left if str(row.get(left_key,"")).strip() in index),
+            "result_rows":len(output),"records":output}
+
+
+def pivot_records(records: list[dict[str, Any]], group_by: str,
+                  sum_column: str | None = None) -> dict[str, Any]:
+    """Create a deterministic grouped count/sum summary without formulas."""
+    if not records or len(records)>MAX_ROWS or group_by not in records[0]:
+        raise ValueError("Valid records and a group-by column are required")
+    if sum_column is not None and sum_column not in records[0]:
+        raise ValueError("Sum column was not found")
+    groups={}
+    for row in records:
+        key=str(row.get(group_by) or "(blank)")
+        bucket=groups.setdefault(key,{"group":key,"count":0,"sum":0.0})
+        bucket["count"]+=1
+        if sum_column:
+            number=_number(row.get(sum_column))
+            if number is not None:bucket["sum"]+=number
+    output=[]
+    for key in sorted(groups):
+        item=groups[key]
+        output.append({"group":item["group"],"count":item["count"],
+                       "sum":round(item["sum"],4) if sum_column else None})
+    return {"group_by":group_by,"sum_column":sum_column,"groups":len(output),"records":output}
