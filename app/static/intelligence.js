@@ -1,6 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
-let orgId="";\nlet latestCleanedRecords=[];
+let orgId="";
+let latestCleanedRecords=[];
 const status=(message)=>$("intel-status").textContent=message;
 const show=(id,value)=>$(id).textContent=JSON.stringify(value,null,2);
 async function api(path,options={}){const response=await fetch(path,{credentials:"same-origin",...options,headers:{"x-supplymind-request":"1",...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.detail||"Request failed ("+response.status+")");return data}
