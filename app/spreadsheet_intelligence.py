@@ -348,3 +348,54 @@ def pivot_records(records: list[dict[str, Any]], group_by: str,
         output.append({"group":item["group"],"count":item["count"],
                        "sum":round(item["sum"],4) if sum_column else None})
     return {"group_by":group_by,"sum_column":sum_column,"groups":len(output),"records":output}
+
+
+SAFE_FORMULA_PATTERNS=(
+    re.compile(r"^=(?:SUM|AVERAGE|MIN|MAX|COUNT|COUNTA)\([A-Z]{1,3}[1-9][0-9]*:[A-Z]{1,3}[1-9][0-9]*\)$",re.I),
+    re.compile(r"^=ROUND\([A-Z]{1,3}[1-9][0-9]*,[0-6]\)$",re.I),
+)
+
+
+def build_xlsx_with_formulas(records: list[dict[str, Any]],
+                             formulas: dict[str, str],
+                             sheet_name: str = "SupplyMind") -> bytes:
+    """Write explicitly whitelisted Excel formulas; never evaluate them server-side."""
+    if not records or len(records)>MAX_ROWS or not formulas or len(formulas)>500:
+        raise ValueError("Provide 1 to 50,000 rows and 1 to 500 formulas")
+    if len(records[0])>MAX_COLUMNS:
+        raise ValueError("Export has too many columns")
+    try:
+        import openpyxl
+        from openpyxl import Workbook
+        from openpyxl.utils.cell import coordinate_to_tuple
+        workbook=Workbook(write_only=False)
+        sheet=workbook.active
+        sheet.title=re.sub(r"[^A-Za-z0-9 _-]","",sheet_name)[:31] or "SupplyMind"
+        columns=list(records[0])
+        sheet.append(columns)
+        for record in records:
+            sheet.append([record.get(key) for key in columns])
+        max_row=len(records)+1
+        max_column=len(columns)
+        for cell,formula in formulas.items():
+            if not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]*",cell or "") or not isinstance(formula,str):
+                raise ValueError("Formula target must be a valid cell coordinate")
+            row,column=coordinate_to_tuple(cell)
+            if row<2 or row>max_row or column>max_column:
+                raise ValueError("Formula target must be inside the exported data range")
+            if not any(pattern.fullmatch(formula) for pattern in SAFE_FORMULA_PATTERNS):
+                raise ValueError("Only SUM, AVERAGE, MIN, MAX, COUNT, COUNTA and ROUND formulas over cell ranges are allowed")
+            sheet[cell]=formula
+        workbook.calculation.fullCalcOnLoad=True
+        workbook.calculation.forceFullCalc=True
+        output=io.BytesIO()
+        workbook.save(output)
+        workbook.close()
+        data=output.getvalue()
+        if len(data)>MAX_BYTES:
+            raise ValueError("Generated workbook exceeds the 8 MiB export limit")
+        return data
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("Could not generate formula workbook") from None
