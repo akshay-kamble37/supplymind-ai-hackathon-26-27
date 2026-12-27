@@ -48,7 +48,7 @@ def _post(url: str, payload: dict, headers: dict[str, str], timeout: int = 12) -
         raise RuntimeError("Provider is temporarily unavailable") from None
 
 
-def send_resend_email(to: str, subject: str, html: str, approved: bool = False) -> dict:
+def send_resend_email(to: str, subject: str, html: str, approved: bool = False, idempotency_key: str | None = None) -> dict:
     if not approved or os.getenv("ENABLE_RESEND_OPERATIONS", "false").lower() != "true":
         raise RuntimeError("Email sending requires explicit approval and ENABLE_RESEND_OPERATIONS")
     key, sender = os.getenv("RESEND_API_KEY", ""), os.getenv("RESEND_FROM", "")
@@ -56,9 +56,13 @@ def send_resend_email(to: str, subject: str, html: str, approved: bool = False) 
         raise RuntimeError("Resend credentials and verified sender are required")
     if not to or len(to) > 254 or not subject or len(subject) > 200 or len(html) > 100_000:
         raise ValueError("Invalid email fields")
+    headers={"Authorization": "Bearer " + key}
+    if idempotency_key:
+        if not re.fullmatch(r"[A-Za-z0-9._:-]{8,100}",idempotency_key):
+            raise ValueError("Invalid email idempotency key")
+        headers["Idempotency-Key"]=idempotency_key
     return _post("https://api.resend.com/emails",
-        {"from": sender, "to": [to], "subject": subject, "html": html},
-        {"Authorization": "Bearer " + key})
+        {"from": sender, "to": [to], "subject": subject, "html": html}, headers)
 
 
 def send_twilio_message(to: str, body: str, approved: bool = False, status_callback: str | None = None) -> dict:
