@@ -902,6 +902,7 @@ class ExotelVoiceCallRequest(Schema):
     to_number:str=Field(min_length=9,max_length=16)
     recipient_consented:bool=False
     allow_external_processing:bool=False
+    allow_hosted_ai_processing:bool=False
     confirm_call:bool=False
 
 class ExotelCallRequest(Schema):
@@ -971,6 +972,8 @@ def intelligence_exotel_voice_agent(data:ExotelVoiceCallRequest,ctx=Depends(org_
         error(503,'GEMINI_API_KEY is required for hosted Gemini voice responses')
     if hosted_enabled() and ai_provider()!='gemini' and not os.getenv('HOSTED_LLM_API_KEY'):
         error(503,'HOSTED_LLM_API_KEY is required for hosted voice responses')
+    if hosted_enabled() and (os.getenv('ALLOW_HOSTED_AI_DATA','false').lower()!='true' or not data.allow_hosted_ai_processing):
+        error(400,'Hosted-model transcript processing requires explicit consent and ALLOW_HOSTED_AI_DATA=true')
     base=os.getenv('PUBLIC_BASE_URL','').rstrip('/')
     if not base.startswith('https://'):error(503,'A public HTTPS base URL is required for Exotel voice agent')
     stream_token=secrets.token_urlsafe(32)
