@@ -40,8 +40,8 @@ def dispatch_due(session, limit: int = 10) -> int:
                 result=send_twilio_message(row.payload["to"],row.payload["body"],approved=True,status_callback=callback)
                 response=result.get("response",{})
                 row.provider_reference=str(response.get("sid") or "")[:120] or None
-                row.status="DELIVERED"
-                row.delivered_at=now()
+                row.status="SENT"
+                row.delivered_at=None
                 row.last_error_type=None
                 delivered+=1
         except Exception as exc:
