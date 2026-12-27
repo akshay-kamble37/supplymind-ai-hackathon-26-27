@@ -69,11 +69,15 @@ def tick():
             if actor and org.demo:
                 from .monitoring import refresh
                 refresh(s,(actor,member))
+    outbox_delivered=0
+    with Session.begin() as s:
+        from .outbox import dispatch_due
+        outbox_delivered=dispatch_due(s,limit=10)
     with Session.begin() as s:
         s.execute(delete(LoginSession).where(LoginSession.expires<=now()))
         s.execute(delete(AccountToken).where(AccountToken.expires<=now()-86400))
         s.execute(delete(AuthRateLimit).where(AuthRateLimit.expires<=now()))
-    return bool(approved or candidate or event_org)
+    return bool(approved or candidate or event_org or outbox_delivered)
 
 def main():
     if os.getenv('ENABLE_WORKFLOW_WORKER','false').lower()!='true':raise SystemExit('Worker not enabled')
