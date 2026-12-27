@@ -1,0 +1,206 @@
+"""Safe, bounded spreadsheet ingestion and deterministic profiling.
+
+CSV and XLSX are accepted. XLSX formulas are read as cached values only; this
+module never evaluates workbook formulas or executes macros. Callers remain
+responsible for tenant authorization and persistence.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import re
+import zipfile
+from collections import Counter
+from datetime import datetime
+from pathlib import PurePosixPath
+from typing import Any
+from xml.etree import ElementTree as ET
+
+MAX_BYTES = 8 * 1024 * 1024
+MAX_ROWS = 50_000
+MAX_COLUMNS = 250
+MAX_CELL_CHARS = 20_000
+
+
+def _safe_text(value: Any) -> str:
+    text = "" if value is None else str(value)
+    if len(text) > MAX_CELL_CHARS:
+        raise ValueError("Cell exceeds maximum supported length")
+    return text.strip()
+
+
+def _validate_matrix(rows: list[list[Any]]) -> list[dict[str, Any]]:
+    if not rows:
+        raise ValueError("The uploaded sheet is empty")
+    if len(rows) > MAX_ROWS + 1:
+        raise ValueError("Workbook exceeds the row limit")
+    headers = [_safe_text(x) or f"column_{i+1}" for i, x in enumerate(rows[0])]
+    if len(headers) > MAX_COLUMNS:
+        raise ValueError("Workbook exceeds the column limit")
+    seen: Counter[str] = Counter()
+    unique = []
+    for header in headers:
+        seen[header] += 1
+        unique.append(header if seen[header] == 1 else f"{header}_{seen[header]}")
+    records = []
+    for row_num, row in enumerate(rows[1:], start=2):
+        if len(row) > MAX_COLUMNS:
+            raise ValueError(f"Row {row_num} exceeds the column limit")
+        row = row + [None] * (len(unique) - len(row))
+        records.append({unique[i]: _safe_text(row[i]) for i in range(len(unique))})
+    return records
+
+
+def read_csv(data: bytes, delimiter: str | None = None) -> list[dict[str, Any]]:
+    if len(data) > MAX_BYTES:
+        raise ValueError("Upload exceeds the 8 MiB limit")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError("CSV must be UTF-8 encoded") from None
+    if delimiter is None:
+        try:
+            delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|").delimiter
+        except csv.Error:
+            delimiter = ","
+    if delimiter not in (",", ";", "\t", "|"):
+        raise ValueError("Unsupported CSV delimiter")
+    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    return _validate_matrix(rows)
+
+
+def read_xlsx(data: bytes, sheet_name: str | None = None) -> list[dict[str, Any]]:
+    if len(data) > MAX_BYTES:
+        raise ValueError("Upload exceeds the 8 MiB limit")
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("Invalid XLSX file") from None
+    with archive:
+        names = set(archive.namelist())
+        if "xl/workbook.xml" not in names:
+            raise ValueError("Not a valid XLSX workbook")
+        ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+              "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+              "rel": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
+        workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+        rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        targets = {x.attrib["Id"]: x.attrib["Target"] for x in rels}
+        sheets = workbook.findall("m:sheets/m:sheet", ns)
+        if not sheets:
+            raise ValueError("Workbook contains no worksheets")
+        selected = next((x for x in sheets if x.attrib.get("name") == sheet_name), None) if sheet_name else sheets[0]
+        if selected is None:
+            raise ValueError("Requested worksheet was not found")
+        target = targets[selected.attrib["{"+ns["r"]+"}id"]].lstrip("/")
+        if not target.startswith("xl/"):
+            target = str(PurePosixPath("xl") / target)
+        if target not in names:
+            raise ValueError("Worksheet XML is missing")
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+            shared = ["".join(t.text or "" for t in item.findall(".//m:t", ns)) for item in root.findall("m:si", ns)]
+        root = ET.fromstring(archive.read(target))
+        rows = []
+        for row in root.findall(".//m:sheetData/m:row", ns):
+            values = []
+            for cell in row.findall("m:c", ns):
+                ref = cell.attrib.get("r", "")
+                match = re.match(r"([A-Z]+)", ref)
+                if not match:
+                    continue
+                col = 0
+                for char in match.group(1):
+                    col = col * 26 + ord(char) - 64
+                while len(values) < col:
+                    values.append(None)
+                value_node = cell.find("m:v", ns)
+                value = value_node.text if value_node is not None else None
+                if cell.attrib.get("t") == "s" and value is not None:
+                    value = shared[int(value)]
+                elif cell.attrib.get("t") == "inlineStr":
+                    value = "".join(t.text or "" for t in cell.findall(".//m:t", ns))
+                values[col-1] = value
+            rows.append(values)
+            if len(rows) > MAX_ROWS + 1:
+                raise ValueError("Workbook exceeds the row limit")
+        return _validate_matrix(rows)
+
+
+def load_table(filename: str, data: bytes, sheet_name: str | None = None) -> list[dict[str, Any]]:
+    suffix = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if suffix == "csv":
+        return read_csv(data)
+    if suffix == "xlsx":
+        return read_xlsx(data, sheet_name)
+    raise ValueError("Only CSV and XLSX files are supported")
+
+
+def _number(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        result = float(str(value).replace(",", ""))
+        return result if math.isfinite(result) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def profile_table(records: list[dict[str, Any]]) -> dict[str, Any]:
+    if not records:
+        raise ValueError("No records to profile")
+    columns = list(records[0])
+    profile = []
+    for column in columns:
+        values = [row.get(column) for row in records]
+        nonempty = [x for x in values if x not in (None, "")]
+        numeric = [_number(x) for x in nonempty]
+        numeric_count = sum(x is not None for x in numeric)
+        profile.append({
+            "column": column,
+            "rows": len(values),
+            "missing": len(values) - len(nonempty),
+            "distinct": len(set(nonempty)),
+            "inferred_type": "number" if nonempty and numeric_count == len(nonempty) else "text",
+            "numeric_min": min((x for x in numeric if x is not None), default=None),
+            "numeric_max": max((x for x in numeric if x is not None), default=None),
+        })
+    serialized = [json.dumps(row, sort_keys=True, ensure_ascii=False) for row in records]
+    duplicate_count = len(serialized) - len(set(serialized))
+    return {"row_count": len(records), "column_count": len(columns),
+            "duplicate_rows": duplicate_count, "columns": profile}
+
+
+def suggest_supply_chain_columns(records: list[dict[str, Any]]) -> dict[str, str | None]:
+    if not records:
+        raise ValueError("No records available")
+    aliases = {
+        "sku": ("sku", "product_id", "item_code", "product_code", "item"),
+        "date": ("date", "order_date", "sales_date", "transaction_date"),
+        "quantity": ("quantity", "qty", "units", "sales", "demand"),
+        "warehouse": ("warehouse", "location", "site", "store"),
+        "unit_price": ("unit_price", "price", "rate", "cost"),
+        "supplier": ("supplier", "vendor", "supplier_name"),
+    }
+    normalized = {re.sub(r"[^a-z0-9]+", "_", key.casefold()).strip("_"): key for key in records[0]}
+    result = {}
+    for field, candidates in aliases.items():
+        result[field] = next((normalized[c] for c in candidates if c in normalized), None)
+    return result
+
+
+def clean_records(records: list[dict[str, Any]], drop_empty_rows: bool = True) -> dict[str, Any]:
+    cleaned = []
+    removed = 0
+    for row in records:
+        normalized = {str(k).strip(): (None if v is None or str(v).strip() == "" else str(v).strip())
+                      for k, v in row.items()}
+        if drop_empty_rows and not any(v is not None for v in normalized.values()):
+            removed += 1
+        else:
+            cleaned.append(normalized)
+    return {"records": cleaned, "removed_empty_rows": removed,
+            "remaining_rows": len(cleaned)}
