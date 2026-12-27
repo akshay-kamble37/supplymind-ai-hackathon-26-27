@@ -85,8 +85,10 @@ async def _speak(exotel, stream_sid: str, text: str, language: str,
             if kind=="event" and event.get("data",{}).get("event_type")=="final":
                 break
         if pending:
-            # Exotel accepts a final short PCM frame; pad to 20 ms for clean framing.
-            pending.extend(b"\x00"*((320-len(pending)%320)%320))
+            # Exotel bidirectional streams expect at least 100 ms (3,200 bytes),
+            # with all PCM frame lengths aligned to 320-byte boundaries.
+            target=max(3200,((len(pending)+319)//320)*320)
+            pending.extend(b"\x00"*(target-len(pending)))
             async with send_lock:
                 await exotel.send_text(json.dumps({"event":"media","stream_sid":stream_sid,
                                                    "media":{"payload":base64.b64encode(bytes(pending)).decode()}}))
