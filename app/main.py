@@ -568,6 +568,12 @@ from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xl
 from .supplier_intelligence import supplier_scorecard
 from .provider_integrations import integration_status
 
+class InvoiceReconciliationRequest(Schema):
+    purchase_id:str=Field(min_length=1,max_length=36)
+    invoice_total_paise:int=Field(ge=0,le=10**14)
+    tolerance_paise:int=Field(default=100,ge=0,le=1000000)
+    invoice_number:str|None=Field(default=None,max_length=80)
+
 class SpreadsheetExportRequest(Schema):
     records:list[dict]=Field(min_length=1,max_length=50000)
     sheet_name:str=Field(default='SupplyMind',min_length=1,max_length=31)
@@ -912,11 +918,24 @@ async def intelligence_document_pdf(request:Request,ctx=Depends(org_context,scop
     from .document_intelligence import extract_document
     content=await request.body()
     filename=request.headers.get('x-filename','document.pdf')
-    try:result=extract_document(content,filename)
+    try:result=extract_document(content,filename,allow_local_ocr=request.headers.get('x-enable-ocr','false').lower()=='true')
     except ValueError as exc:error(422,str(exc))
     audit(s,ctx,'intelligence.document_extracted',{'document_type':result['document_type'],'pages':result['pages'],'content_sha256':result['content_sha256'],'extracted_field_names':[k for k,v in result['extracted_fields'].items() if v]})
     trace_operation('document-intelligence',ctx[1].org_id,'document_extract',{'pages':result['pages'],'characters':result['character_count']},{'document_type':result['document_type'],'fields_found':sum(v is not None for v in result['extracted_fields'].values())})
     return result
+
+@app.post(P+'/intelligence/documents/reconcile')
+def intelligence_reconcile_invoice(data:InvoiceReconciliationRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','procurement','finance','auditor'})
+    purchase=s.scalar(select(Purchase).where(Purchase.id==data.purchase_id,Purchase.org_id==ctx[1].org_id))
+    if not purchase:error(404,'Purchase record not found in this organization')
+    variance=data.invoice_total_paise-purchase.cost_paise
+    matched=abs(variance)<=data.tolerance_paise
+    result={'purchase_id':purchase.id,'invoice_number':data.invoice_number,'recorded_purchase_total_paise':purchase.cost_paise,'invoice_total_paise':data.invoice_total_paise,'variance_paise':variance,'tolerance_paise':data.tolerance_paise,'status':'MATCHED' if matched else 'REVIEW_REQUIRED','human_approval_required':True,'limitations':['Compares the entered invoice total with one persisted purchase record only','Does not verify tax components, supplier identity, line items, goods receipt or payment status','No purchase, inventory or payment record is changed']}
+    audit(s,ctx,'intelligence.invoice_purchase_reconciled',{'purchase_id':purchase.id,'variance_paise':variance,'status':result['status'],'invoice_number_present':bool(data.invoice_number)})
+    trace_operation('invoice-po-reconciliation',ctx[1].org_id,'invoice_reconcile',{'purchase_id':purchase.id},{'variance_paise':variance,'status':result['status']})
+    return result
+
 
 @app.get(P+'/intelligence/executive-report')
 def intelligence_executive_report(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
