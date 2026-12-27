@@ -651,3 +651,67 @@ def intelligence_history(limit:int=20,ctx=Depends(org_context,scope="function"),
     limit=max(1,min(limit,100))
     entries=list(s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action.like('intelligence.%')).order_by(Audit.at.desc(),Audit.id.desc()).limit(limit)))
     return {'runs':[{'id':x.id,'action':x.action,'detail':x.detail,'created_at':x.at,'actor_id':x.actor_id} for x in entries]}
+
+
+# Optional multilingual and voice provider actions. Every outbound call requires
+# explicit per-request confirmation, role authorization and recorded consent.
+from .provider_integrations import sarvam_translate, sarvam_text_to_speech, exotel_outbound_call
+from .observability import trace_operation
+
+class TranslationRequest(Schema):
+    text:str=Field(min_length=1,max_length=10000)
+    source_language:str=Field(min_length=2,max_length=12)
+    target_language:str=Field(min_length=2,max_length=12)
+    allow_external_processing:bool=False
+
+class SpeechRequest(Schema):
+    text:str=Field(min_length=1,max_length=2500)
+    language_code:str=Field(min_length=2,max_length=12)
+    speaker:str=Field(min_length=1,max_length=80)
+    allow_external_processing:bool=False
+
+class ExotelCallRequest(Schema):
+    from_number:str=Field(min_length=9,max_length=16)
+    to_number:str=Field(min_length=9,max_length=16)
+    recipient_consented:bool=False
+    confirm_call:bool=False
+
+@app.post(P+'/intelligence/translate')
+def intelligence_translate(data:TranslationRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    if not data.allow_external_processing:
+        error(400,'Explicit external-processing consent is required')
+    guard(ctx,{'admin','manager'})
+    try:
+        result=sarvam_translate(data.text,data.source_language,data.target_language,approved=True)
+    except (RuntimeError,ValueError) as exc:
+        error(503 if isinstance(exc,RuntimeError) else 422,str(exc))
+    audit(s,ctx,'intelligence.translation_requested',{'source_language':data.source_language,'target_language':data.target_language,'characters':len(data.text)})
+    trace_operation('sarvam-translation',ctx[1].org_id,'translation',{'source_language':data.source_language,'target_language':data.target_language,'characters':len(data.text)},{'status':'success'})
+    return result
+
+@app.post(P+'/intelligence/speech')
+def intelligence_speech(data:SpeechRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    if not data.allow_external_processing:
+        error(400,'Explicit external-processing consent is required')
+    guard(ctx,{'admin','manager'})
+    try:
+        result=sarvam_text_to_speech(data.text,data.language_code,data.speaker,approved=True)
+    except (RuntimeError,ValueError) as exc:
+        error(503 if isinstance(exc,RuntimeError) else 422,str(exc))
+    audit(s,ctx,'intelligence.speech_generated',{'language_code':data.language_code,'speaker':data.speaker,'characters':len(data.text)})
+    trace_operation('sarvam-text-to-speech',ctx[1].org_id,'speech',{'language_code':data.language_code,'characters':len(data.text)},{'status':'success'})
+    return result
+
+@app.post(P+'/intelligence/exotel/call')
+def intelligence_exotel_call(data:ExotelCallRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin'})
+    if not data.confirm_call or not data.recipient_consented:
+        error(400,'Explicit call confirmation and recipient consent are required')
+    try:
+        result=exotel_outbound_call(data.from_number,data.to_number,approved=True)
+    except (RuntimeError,ValueError) as exc:
+        error(503 if isinstance(exc,RuntimeError) else 422,str(exc))
+    response=result.get('response',{}) if isinstance(result,dict) else {}
+    call_sid=response.get('Call',{}).get('Sid') or response.get('Sid')
+    audit(s,ctx,'intelligence.exotel_call_started',{'call_sid':call_sid,'recipient':'[redacted]','status_code':result.get('status_code')})
+    return {'status':'submitted','call_sid':call_sid,'status_code':result.get('status_code'),'recording_enabled':False}
