@@ -210,7 +210,11 @@ def rows(s,model,org_id): return list(s.scalars(select(model).where(model.org_id
 EVENT_ACTIONS={'inventory.created','inventory.updated','inventory.reserved','inventory.released','offer.created','offer.updated','offer.minimum_order_updated','supplier.updated','order.created','budget.updated','disruption.ticket_created','operation.execute','demo.seeded','extended_demo.seeded'}
 def audit(s,ctx,action,detail):
  s.add(Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action=action,detail=detail))
- if action in EVENT_ACTIONS: s.add(DomainEvent(org_id=ctx[1].org_id,actor_id=ctx[0].id,event_type=action,payload=detail))
+ if action in EVENT_ACTIONS:
+  event_id=uid()
+  s.add(DomainEvent(id=event_id,org_id=ctx[1].org_id,actor_id=ctx[0].id,event_type=action,payload=detail))
+  # Store a privacy-minimized event envelope in the same transaction.
+  s.add(IntegrationOutbox(org_id=ctx[1].org_id,event_type=action,destination='n8n',payload={'event_id':event_id,'organization_id':ctx[1].org_id,'event_type':action,'occurred_at':now()},idempotency_key='domain-event:'+event_id,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now()))
 def output(obj): return {c.name:getattr(obj,c.name) for c in obj.__table__.columns}
 class Schema(BaseModel): model_config=ConfigDict(extra='forbid')
 class Register(Schema):
@@ -837,3 +841,19 @@ def intelligence_exotel_call(data:ExotelCallRequest,ctx=Depends(org_context,scop
     call_sid=response.get('Call',{}).get('Sid') or response.get('Sid')
     audit(s,ctx,'intelligence.exotel_call_started',{'call_sid':call_sid,'recipient':'[redacted]','status_code':result.get('status_code')})
     return {'status':'submitted','call_sid':call_sid,'status_code':result.get('status_code'),'recording_enabled':False}
+
+
+@app.post('/api/v1/integrations/n8n/callback')
+async def n8n_callback(request:Request,s=Depends(db,scope="function")):
+    from .provider_integrations import verify_n8n_signature
+    from .outbox import accept_callback
+    secret=os.getenv('N8N_WEBHOOK_SECRET','')
+    raw=await request.body()
+    signature=request.headers.get('x-supplymind-signature','')
+    if not secret or not verify_n8n_signature(raw,signature,secret):error(401,'Invalid callback signature')
+    try:payload=json.loads(raw)
+    except (ValueError,UnicodeError):error(422,'Invalid callback payload')
+    if not isinstance(payload,dict):error(422,'Invalid callback payload')
+    try:return accept_callback(s,payload)
+    except LookupError:error(404,'Outbox event not found')
+    except ValueError as exc:error(422,str(exc))
