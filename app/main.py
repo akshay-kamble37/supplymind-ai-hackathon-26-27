@@ -109,7 +109,7 @@ async def security(request,call_next):
  response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
  if HOSTED: response.headers['Strict-Transport-Security']='max-age=31536000'
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='same-origin'
- response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+ response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
  if request.url.path.startswith(('/api/','/static/')) or request.url.path=='/': response.headers['Cache-Control']='no-store'
  return response
 # Bound request bytes before JSON parsing, including chunked bodies.
