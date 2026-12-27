@@ -253,3 +253,10 @@ organization records and cancel still-pending outbox messages for that
 recipient/channel. START-family keywords only restore consent when the sender
 maps to one unambiguous consent record; previously queued messages are not
 replayed automatically.
+
+
+Voice-agent LLM responses receive only tenant-scoped aggregate counts for
+products, available stock units, open orders, active shipments and open
+disruptions. No customer names, supplier contacts, item-level records, call
+audio or transcripts are stored. The assistant is informational and cannot
+perform or claim business writes over the phone.
