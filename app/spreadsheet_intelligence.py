@@ -374,7 +374,15 @@ def build_xlsx_with_formulas(records: list[dict[str, Any]],
         columns=list(records[0])
         sheet.append(columns)
         for record in records:
-            sheet.append([record.get(key) for key in columns])
+            safe_values=[]
+            for key in columns:
+                value=record.get(key)
+                if isinstance(value,str) and value.startswith(("=","+","-","@","\\t","\\r")):
+                    value="'"+value[:MAX_CELL_CHARS]
+                elif isinstance(value,str):
+                    value=value[:MAX_CELL_CHARS]
+                safe_values.append(value)
+            sheet.append(safe_values)
         max_row=len(records)+1
         max_column=len(columns)
         for cell,formula in formulas.items():
@@ -385,6 +393,11 @@ def build_xlsx_with_formulas(records: list[dict[str, Any]],
                 raise ValueError("Formula target must be inside the exported data range")
             if not any(pattern.fullmatch(formula) for pattern in SAFE_FORMULA_PATTERNS):
                 raise ValueError("Only SUM, AVERAGE, MIN, MAX, COUNT, COUNTA and ROUND formulas over cell ranges are allowed")
+            refs=re.findall(r"[A-Z]{1,3}[1-9][0-9]*",formula.upper())
+            for ref in refs:
+                ref_row,ref_column=coordinate_to_tuple(ref)
+                if ref_row>max_row or ref_column>max_column:
+                    raise ValueError("Formula references must stay inside the exported data range")
             sheet[cell]=formula
         workbook.calculation.fullCalcOnLoad=True
         workbook.calculation.forceFullCalc=True
