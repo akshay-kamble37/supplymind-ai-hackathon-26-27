@@ -112,3 +112,27 @@ XLSX export are not yet part of this implementation.
 - Verify Render/Vercel deployment and health endpoints after migration.
 - Keep the production startup guard enabled until all release gates and the
   security review are complete.
+
+
+## Extended intelligence and integration checks
+
+- [ ] Upload a multi-sheet XLSX with shared SKU columns; profile every sheet.
+- [ ] Join two worksheets using a left and inner join; verify duplicate keys
+      preserve one-to-many matches and the 50,000-row cap is enforced.
+- [ ] Run a grouped count/sum pivot summary and download a values-only XLSX.
+- [ ] Upload a scanned PDF with local OCR disabled; verify it does not claim
+      OCR output. Enable local OCR only on a host with Tesseract and verify
+      image extraction, language coverage and manual review.
+- [ ] Reconcile a known invoice total against an organization-scoped purchase
+      record; test matched, variance and cross-tenant not-found cases.
+- [ ] Configure Resend webhook signing secret; verify delivered, bounced,
+      complained, replayed, malformed and unmatched events.
+- [ ] Configure Exotel HTTPS StatusCallback and verify answered/terminal
+      events are authenticated, deduplicated and visible in call history.
+- [ ] Configure Exotel AgentStream WSS and Sarvam Saaras/Bulbul credentials;
+      verify start/media/stop, multilingual transcripts, spoken replies,
+      barge-in clear, missing credentials and call disconnect.
+- [ ] Verify Langfuse records model/provider metadata and outcome without
+      storing prompt, transcript, audio or response content.
+- [ ] Keep production mode disabled until security review, provider live tests,
+      browser checks and PostgreSQL migration/test gates are green.
