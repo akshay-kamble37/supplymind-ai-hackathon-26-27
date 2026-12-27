@@ -601,6 +601,7 @@ def intelligence_forecast(data:ForecastRequest,ctx=Depends(org_context,scope="fu
     backtest=rolling_backtest(data.demand,minimum_train_size=min(3,max(2,len(data.demand)-1)),window=min(data.window,len(data.demand))) if data.run_backtest and len(data.demand)>=4 else None
     payload={'sku':data.sku,'forecast':result,'backtest':backtest,'input_observations':len(data.demand),'method':'deterministic_baseline'}
     audit(s,ctx,'intelligence.forecast',payload)
+    trace_operation('demand-forecast',oid,'forecast',{'sku':data.sku,'observations':len(data.demand),'horizon':data.horizon},{'method':result['selected']['method'],'forecast_points':len(result['selected']['forecast'])})
     return payload
 
 @app.post(P+'/intelligence/inventory-policy')
@@ -614,6 +615,7 @@ def intelligence_inventory_policy(data:InventoryPolicyRequest,ctx=Depends(org_co
         eoq=calculate_eoq(data.annual_demand,data.order_cost,data.annual_holding_cost_per_unit)
     result={'safety_stock':safety,'reorder_policy':reorder,'inventory_cover':cover,'stockout_risk':risk_result,'economic_order_quantity':eoq}
     audit(s,ctx,'intelligence.inventory_policy',result)
+    trace_operation('inventory-policy',oid,'inventory_policy',{'lead_time_days':data.lead_time_days,'on_hand_units':data.on_hand_units},{'risk_level':risk_result['risk_level'],'reorder_point_units':reorder['reorder_point_units']})
     return result
 
 @app.post(P+'/intelligence/spreadsheet/profile')
@@ -621,6 +623,7 @@ def intelligence_spreadsheet_profile(data:SpreadsheetProfileRequest,ctx=Depends(
     profile=profile_table(data.records)
     result={'profile':profile,'suggested_columns':suggest_supply_chain_columns(data.records),'cleaning_preview':clean_records(data.records)}
     audit(s,ctx,'intelligence.spreadsheet_profile',{'rows':profile['row_count'],'columns':profile['column_count'],'duplicates':profile['duplicate_rows']})
+    trace_operation('spreadsheet-profile',oid,'spreadsheet_profile',{'rows':profile['row_count'],'columns':profile['column_count']},{'duplicates':profile['duplicate_rows']})
     return result
 
 @app.post(P+'/intelligence/spreadsheet/csv')
@@ -632,18 +635,21 @@ async def intelligence_spreadsheet_csv(request:Request,ctx=Depends(org_context,s
     except ValueError as exc:
         error(422,str(exc))
     audit(s,ctx,'intelligence.spreadsheet_csv_profile',{'rows':len(records),'columns':len(records[0]) if records else 0})
+    trace_operation('spreadsheet-csv-profile',ctx[1].org_id,'spreadsheet_profile',{'rows':len(records),'columns':len(records[0]) if records else 0},{'status':'success'})
     return result
 
 @app.post(P+'/intelligence/supplier-scorecard')
 def intelligence_supplier_scorecard(data:SupplierScorecardRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     result=supplier_scorecard(data.deliveries,data.quality_events)
     audit(s,ctx,'intelligence.supplier_scorecard',{'delivery_observations':result['delivery_observations'],'quality_inspected_units':result['quality_inspected_units']})
+    trace_operation('supplier-scorecard',ctx[1].org_id,'supplier_scorecard',{'delivery_observations':result['delivery_observations']},{'on_time_rate':result['on_time_delivery_rate'],'defect_rate':result['defect_rate']})
     return result
 
 @app.post(P+'/intelligence/abc-xyz')
 def intelligence_abc_xyz(data:SegmentationRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     result=abc_xyz_classification(data.items)
     audit(s,ctx,'intelligence.abc_xyz',{'item_count':len(result)})
+    trace_operation('abc-xyz-classification',ctx[1].org_id,'abc_xyz',{'item_count':len(result)},{'classified_items':len(result)})
     return {'classifications':result,'method':'ABC annual consumption value; XYZ population coefficient of variation'}
 
 @app.get(P+'/intelligence/history')
