@@ -18,7 +18,7 @@ def dispatch_due(session, limit: int = 10) -> int:
             IntegrationOutbox.destination.in_(tuple(enabled)),
             IntegrationOutbox.status=="PENDING",
             IntegrationOutbox.next_attempt_at<=now(),
-        ).order_by(IntegrationOutbox.created_at,IntegrationOutbox.id).limit(max(1,min(limit,50)))
+        ).order_by(IntegrationOutbox.created_at,IntegrationOutbox.id).limit(max(1,min(limit,50))).with_for_update(skip_locked=True)
     ).all()
     delivered=0
     for row in rows:
