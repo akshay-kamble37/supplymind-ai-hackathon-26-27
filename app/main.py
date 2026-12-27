@@ -948,11 +948,12 @@ async def resend_webhook(request:Request,s=Depends(db,scope="function")):
     row=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.destination=='resend',IntegrationOutbox.provider_reference==email_id).order_by(IntegrationOutbox.created_at.desc()))
     if not row:return {'received':True,'matched':False}
     if event_type=='email.delivered':
-        row.status='DELIVERED';row.delivered_at=now();row.last_error_type=None
+        if row.status!='FAILED':
+            row.status='DELIVERED';row.delivered_at=now();row.last_error_type=None
     elif event_type in {'email.bounced','email.complained'}:
         row.status='FAILED';row.last_error_type='Resend'+('Bounce' if event_type.endswith('bounced') else 'Complaint')
     elif event_type=='email.delivery_delayed':
-        row.last_error_type='ResendDeliveryDelayed'
+        if row.status not in {'DELIVERED','FAILED'}:row.last_error_type='ResendDeliveryDelayed'
     else:
         return {'received':True,'matched':True,'ignored':True}
     return {'received':True,'matched':True,'status':row.status}
@@ -978,7 +979,8 @@ async def exotel_status_callback(request:Request,s=Depends(db,scope="function"))
     candidates=s.scalars(select(Audit).where(Audit.action=='intelligence.exotel_call_started').order_by(Audit.at.desc()).limit(500)).all()
     matched=next((x for x in candidates if x.detail.get('call_sid')==call_sid and secrets.compare_digest(str(x.detail.get('callback_token_hash','')),token_hash)),None)
     if not matched:error(401,'Callback does not match a registered call')
-    prior=s.scalar(select(Audit).where(Audit.org_id==matched.org_id,Audit.action=='intelligence.exotel_call_status',Audit.detail['call_sid'].as_string()==call_sid,Audit.detail['status'].as_string()==status))
+    recent=s.scalars(select(Audit).where(Audit.org_id==matched.org_id,Audit.action=='intelligence.exotel_call_status').order_by(Audit.at.desc()).limit(500)).all()
+    prior=next((x for x in recent if x.detail.get('call_sid')==call_sid and x.detail.get('status')==status),None)
     if prior:return {'received':True,'duplicate':True,'status':status}
     safe={'call_sid':call_sid,'status':status,'event_type':str(payload.get('EventType') or '')[:40],'conversation_duration':int(payload.get('ConversationDuration') or 0) if str(payload.get('ConversationDuration') or '').isdigit() else None,'date_updated':str(payload.get('DateUpdated') or '')[:40]}
     s.add(Audit(org_id=matched.org_id,actor_id=matched.actor_id,action='intelligence.exotel_call_status',detail=safe,at=now()))
