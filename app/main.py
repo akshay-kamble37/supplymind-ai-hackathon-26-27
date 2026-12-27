@@ -1027,8 +1027,9 @@ async def exotel_status_callback(request:Request,s=Depends(db,scope="function"))
     if not call_sid or status not in {'queued','in-progress','completed','failed','busy','no-answer'}:error(422,'Invalid call status callback')
     token_hash=hashlib.sha256(token.encode()).hexdigest()
     candidates=s.scalars(select(Audit).where(Audit.action=='intelligence.exotel_call_started').order_by(Audit.at.desc()).limit(500)).all()
-    matched=next((x for x in candidates if x.detail.get('call_sid')==call_sid and secrets.compare_digest(str(x.detail.get('callback_token_hash','')),token_hash)),None)
+    matched=next((x for x in candidates if x.detail.get('call_sid') in (None,call_sid) and secrets.compare_digest(str(x.detail.get('callback_token_hash','')),token_hash)),None)
     if not matched:error(401,'Callback does not match a registered call')
+    if not matched.detail.get('call_sid'):matched.detail={**matched.detail,'call_sid':call_sid}
     recent=s.scalars(select(Audit).where(Audit.org_id==matched.org_id,Audit.action=='intelligence.exotel_call_status').order_by(Audit.at.desc()).limit(500)).all()
     prior=next((x for x in recent if x.detail.get('call_sid')==call_sid and x.detail.get('status')==status),None)
     if prior:return {'received':True,'duplicate':True,'status':status}
