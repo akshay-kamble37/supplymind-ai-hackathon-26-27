@@ -3,7 +3,7 @@ import io
 import openpyxl
 import pytest
 
-from app.spreadsheet_intelligence import build_xlsx, read_xlsx_all, profile_table, join_records, pivot_records
+from app.spreadsheet_intelligence import build_xlsx, build_xlsx_with_formulas, read_xlsx_all, profile_table, join_records, pivot_records
 
 
 def workbook_bytes():
@@ -60,3 +60,21 @@ def test_pivot_summary_groups_counts_and_numeric_totals():
 def test_join_rejects_unbounded_or_invalid_join_types():
     with pytest.raises(ValueError):
         join_records([{"a":"1"}],[{"b":"1"}],"a","b","outer")
+
+
+def test_formula_export_whitelists_formulas_and_does_not_evaluate_them():
+    data=build_xlsx_with_formulas([{"SKU":"A","Units":2},{"SKU":"B","Units":3}],
+                                  {"C2":"=SUM(B2:B3)"})
+    book=openpyxl.load_workbook(io.BytesIO(data),read_only=True,data_only=False)
+    try:
+        assert book.active["C2"].value=="=SUM(B2:B3)"
+        assert book.active["C1"].value=="Calculated 3"
+    finally:
+        book.close()
+
+
+def test_formula_export_rejects_external_or_unbounded_formula_payloads():
+    with pytest.raises(ValueError):
+        build_xlsx_with_formulas([{"SKU":"A","Units":2}],{"C2":"=WEBSERVICE(\"https://evil.example\")"})
+    with pytest.raises(ValueError):
+        build_xlsx_with_formulas([{"SKU":"A","Units":2}],{"C2":"=SUM(A1:XFD1048576)"})
