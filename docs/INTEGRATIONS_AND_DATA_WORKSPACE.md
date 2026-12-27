@@ -1,28 +1,39 @@
-# SupplyMind integrations and data workspace
+# SupplyMind intelligence workspace and integrations
 
-## Spreadsheet workspace
+## Tenant-scoped intelligence APIs
 
-`app.spreadsheet_intelligence` provides bounded CSV/XLSX loading, basic schema inference, duplicate/missing-value profiling, supply-chain column suggestions and empty-row cleaning. Uploads are limited to 8 MiB, 50,000 data rows and 250 columns. XLSX formulas are never evaluated; cached values are read only. Macro-enabled formats are not accepted. The API route must enforce authenticated organization membership, file content limits and malware/content policy before passing bytes to this module.
+The authenticated organization API now exposes:
+- `POST /intelligence/forecast`: deterministic moving-average baselines, optional seasonal-naive baseline, rolling-origin backtest and error metrics.
+- `POST /intelligence/inventory-policy`: safety stock, reorder point, inventory cover, simple cover-vs-lead-time risk and optional EOQ.
+- `POST /intelligence/spreadsheet/csv` and `POST /intelligence/spreadsheet/profile`: bounded CSV ingestion or JSON rows, missing/duplicate profiling, column suggestions and a cleaning preview.
+- `POST /intelligence/supplier-scorecard`: observed on-time delivery and inspection defect metrics.
+- `POST /intelligence/abc-xyz`: annual consumption value and demand-variability segmentation.
+- `GET /intelligence/history`: recent persisted calculation audit records.
+- `GET /intelligence/providers`: credential/configuration readiness only, not a live health check.
 
-## Supplier intelligence
+The linked Intelligence Workspace is available at `/static/intelligence.html`. It uses the existing session cookie and selected organization scope. CSV is supported in the browser UI; XLSX parsing remains available as a bounded service function but is not yet wired to a browser upload route. Spreadsheet inputs are limited by the parser to 8 MiB, 50,000 data rows and 250 columns. XLSX formulas are not evaluated and macros are rejected.
 
-`app.supplier_intelligence` calculates an observation-based scorecard from actual/promise lead-time observations and inspection counts. It does not predict supplier performance or verify records.
+## Integrations
 
-## Provider integration safety
+- **Resend:** guarded email adapter remains available for server-side orchestration. Verified sender and API key are required.
+- **Twilio:** guarded Messaging API adapter supports SMS and WhatsApp address/sender formatting. Configure the approved WhatsApp sender and templates separately; consent and STOP/opt-out handling remain application responsibilities.
+- **n8n:** HTTPS signed webhook dispatch and HMAC verification are implemented. Durable callback processing, replay protection and outbox retries are not yet wired.
+- **Sarvam:** explicit-consent translation through Mayura v1 and speech generation through Bulbul v4 Flash are implemented. Supported TTS languages are English (India), Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi and Odia. The browser UI requires a separate confirmation before external processing.
+- **Exotel:** guarded outbound connect API adapter is implemented for Mumbai and Singapore API hosts. The API route is admin-only and requires explicit call confirmation and recipient consent. No recording is enabled. A working account, ExoPhone and provider-side verification are required.
+- **Langfuse:** optional Python SDK v5 tracing is wired for intelligence operations. Inputs are minimized to operational metadata; raw demand series, spreadsheet rows, message content, phone numbers and provider credentials are not sent to traces. Configure the correct region URL and keys.
 
-`app.provider_integrations` supplies opt-in Resend email, Twilio messaging and n8n webhook adapters plus integration readiness reporting and HMAC verification. All sends require an explicit `approved=True` argument and a separate environment activation flag. The calling application must enforce tenant RBAC, user consent/opt-out, approved templates, rate limits, idempotency, audit persistence and approval separation before calling these functions.
+All external credentials must be configured privately in the deployment secret store. Feature flags default to false. Provider readiness means configuration completeness and activation only, not successful authentication or service health.
 
-The status report intentionally does not equate a configured API key with a healthy provider connection. It reports configuration/activation only.
+## Model provider
 
-## Still requiring provider-specific completion
+Gemini inference remains controlled by the existing hosted-inference consent flags. Configure `AI_PROVIDER=gemini`, `ENABLE_HOSTED_AI=true`, `ALLOW_HOSTED_AI_DATA=true`, `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.5-flash-lite` only after confirming the model is enabled for the project and the owner explicitly permits sending workspace data to Google. The adapter uses the Google Gen AI SDK; add/install its dependency as part of deployment configuration before enabling it.
 
-- **Sarvam:** account-specific API endpoint/model and current Bulbul TTS contract must be confirmed before implementation; do not hard-code a potentially retired model.
-- **Exotel:** account region, applet/flow and API contract are required before enabling calls.
-- **Langfuse:** project endpoint and current SDK/API contract are required for trace ingestion; do not report traces until verified.
-- **n8n:** inbound callbacks need a separate authenticated route and replay/idempotency persistence before accepting workflow results.
-- **Twilio:** configure WhatsApp sender/template approval separately from SMS; implement opt-in and STOP handling before production.
-- **Resend:** configure a verified sending domain and webhook signature verification before operational use.
+## Remaining release gates
 
-## Release boundary
-
-No production release is enabled by these modules. The existing production guard remains in place. Integrations are not called automatically and no external supplier order, carrier booking, payment, email or message is executed by an agent without application-level approval.
+- Persist normalized demand history and connect forecast APIs to tenant SKU/warehouse time series instead of caller-supplied sample values.
+- Connect forecasting and inventory services to the LangGraph specialist agents and tool execution context.
+- Add XLSX browser upload/export, durable import records and malware scanning.
+- Add a transactional outbox, idempotent provider callbacks, delivery status, retry/dead-letter handling and opt-out storage.
+- Add Langfuse traces to all agent-team runs and tool nodes, not only the intelligence API operations.
+- Complete PostgreSQL migration coverage, provider account tests, browser/E2E tests, security review and deployment smoke tests.
+- Keep the existing production startup guard until all release gates pass.
