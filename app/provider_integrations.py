@@ -191,3 +191,25 @@ def verify_twilio_signature(url: str, params: dict[str, str], signature: str, au
     digest_value=hmac.new(auth_token.encode(),values.encode(),hashlib.sha1).digest()
     expected=base64.b64encode(digest_value).decode()
     return hmac.compare_digest(expected,signature or "")
+
+
+def verify_resend_webhook(raw: bytes, headers: dict[str, str], secret: str,
+                          tolerance_seconds: int = 300) -> bool:
+    """Verify Resend's Svix v1 webhook signature with timestamp replay bounds."""
+    import base64
+    import time
+    if not secret.startswith("whsec_"):
+        return False
+    try:
+        key=base64.b64decode(secret[6:],validate=True)
+        event_id=headers.get("svix-id","")
+        timestamp=headers.get("svix-timestamp","")
+        signatures=headers.get("svix-signature","")
+        if not event_id or not timestamp.isdigit() or abs(int(time.time())-int(timestamp))>tolerance_seconds:
+            return False
+        signed=event_id.encode()+b"."+timestamp.encode()+b"."+raw
+        expected=base64.b64encode(hmac.new(key,signed,hashlib.sha256).digest()).decode()
+        return any(hmac.compare_digest(part.split(",",1)[1],expected)
+                   for part in signatures.split() if part.startswith("v1,") and "," in part)
+    except (ValueError,TypeError):
+        return False
