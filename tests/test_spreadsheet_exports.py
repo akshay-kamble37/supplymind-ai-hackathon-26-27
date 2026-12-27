@@ -48,7 +48,7 @@ def test_bounded_worksheet_join_preserves_one_to_many_matches():
     result=join_records(left,right,"SKU","Item","left")
     assert result["result_rows"]==3
     assert result["matched_left_rows"]==1
-    assert result["records"][0]["right_Item"]=="A"
+    assert result["records"][0]["Item"]=="A"
     assert result["records"][2]["Stock"] is None
 
 
