@@ -37,7 +37,7 @@ def upgrade():
         sa.Column("created_at", sa.Integer(), nullable=False),
         sa.Column("delivered_at", sa.Integer(), nullable=True),
         sa.CheckConstraint("attempts >= 0"),
-        sa.CheckConstraint("status IN ('PENDING','DELIVERED','FAILED','CANCELLED')"),
+        sa.CheckConstraint("status IN ('PENDING','SENT','DELIVERED','FAILED','CANCELLED')"),
         sa.UniqueConstraint("org_id", "idempotency_key", name="uq_outbox_org_idempotency"),
     )
     op.create_index("ix_outbox_dispatch", "integration_outbox", ["status", "next_attempt_at", "created_at"])
