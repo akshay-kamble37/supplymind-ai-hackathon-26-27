@@ -509,6 +509,7 @@ def tool_snapshot(s,oid,order_id):
  product_id=snap['order']['product_id']
  supplier_ids={o['supplier_id'] for o in snap['offers']}
  offer_ids=[o['id'] for o in snap['offers']]
+ snap['sales_history']=[{'period':x.period,'units':x.units} for x in s.scalars(select(SalesObservation).where(SalesObservation.org_id==oid,SalesObservation.product_id==product_id).group_by(SalesObservation.period,SalesObservation.units).order_by(SalesObservation.period,SalesObservation.id))]
  snap['shipments']=[output(x) for x in s.scalars(select(Shipment).where(Shipment.org_id==oid,Shipment.order_id==order_id).order_by(Shipment.id))]
  snap['transport_providers']=[output(x) for x in rows(s,TransportProvider,oid)]
  snap['related_orders']=[output(x) for x in s.scalars(select(Order).where(Order.org_id==oid,Order.product_id==product_id).order_by(Order.id))]
@@ -569,6 +570,16 @@ class ForecastRequest(Schema):
     season_length:int|None=Field(default=None,ge=1,le=5000)
     run_backtest:bool=True
 
+class SalesObservationRow(Schema):
+    sku:str=Field(min_length=1,max_length=60)
+    warehouse_id:str=Field(min_length=1,max_length=36)
+    period:int=Field(ge=20000101,le=21001231)
+    units:int=Field(ge=0,le=10**7)
+
+class SalesImportRequest(Schema):
+    rows:list[SalesObservationRow]=Field(min_length=1,max_length=5000)
+    source:str=Field(default="manual",min_length=1,max_length=40)
+
 class InventoryPolicyRequest(Schema):
     on_hand_units:float=Field(ge=0,le=10**9)
     average_daily_demand:float=Field(ge=0,le=10**7)
@@ -593,6 +604,80 @@ class SegmentationRequest(Schema):
 def intelligence_providers(ctx=Depends(org_context,scope="function")):
     # Configuration readiness only; this is not a live provider health check.
     return {'providers':integration_status(),'health_checked':False}
+
+@app.post(P+'/intelligence/sales-observations')
+def intelligence_sales_import(data:SalesImportRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','warehouse'})
+    oid=ctx[1].org_id
+    from datetime import datetime
+    keys=set()
+    saved=0
+    for row in data.rows:
+        try: datetime.strptime(str(row.period),"%Y%m%d")
+        except ValueError: error(422,"Sales period must be a valid YYYYMMDD calendar date")
+        key=(row.sku,row.warehouse_id,row.period)
+        if key in keys:error(422,"Duplicate SKU, warehouse and period in the same import")
+        keys.add(key)
+        product=s.scalar(select(Product).where(Product.org_id==oid,Product.sku==row.sku))
+        warehouse=s.scalar(select(Warehouse).where(Warehouse.org_id==oid,Warehouse.id==row.warehouse_id))
+        if not product or not warehouse:error(422,"Every SKU and warehouse must belong to this organization")
+        existing=s.scalar(select(SalesObservation).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id,SalesObservation.warehouse_id==warehouse.id,SalesObservation.period==row.period))
+        if existing:
+            existing.units=row.units
+            existing.source=data.source
+        else:
+            s.add(SalesObservation(org_id=oid,product_id=product.id,warehouse_id=warehouse.id,period=row.period,units=row.units,source=data.source))
+        saved+=1
+    audit(s,ctx,'intelligence.sales_imported',{'rows':saved,'source':data.source})
+    return {'saved_rows':saved,'source':data.source,'period_format':'YYYYMMDD','note':'Import zero-demand days explicitly to preserve daily forecast intervals.'}
+
+@app.get(P+'/intelligence/forecast-from-records/{sku}')
+def intelligence_forecast_from_records(sku:str,horizon:int=7,warehouse_id:str|None=None,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    if not 1<=horizon<=90:error(422,"Horizon must be between 1 and 90 days")
+    oid=ctx[1].org_id
+    product=s.scalar(select(Product).where(Product.org_id==oid,Product.sku==sku))
+    if not product:error(404,"SKU not found")
+    query=select(SalesObservation).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id)
+    if warehouse_id:
+        if not s.scalar(select(Warehouse.id).where(Warehouse.org_id==oid,Warehouse.id==warehouse_id)):error(404,"Warehouse not found")
+        query=query.where(SalesObservation.warehouse_id==warehouse_id)
+    observations=s.scalars(query.order_by(SalesObservation.period,SalesObservation.id)).all()
+    daily={}
+    for item in observations:daily[item.period]=daily.get(item.period,0)+item.units
+    history=[daily[k] for k in sorted(daily)]
+    if len(history)<3:error(422,"At least three persisted daily observations are required")
+    try:
+        result=forecast_demand(history,horizon=horizon,window=min(7,len(history)))
+        backtest=rolling_backtest(history,minimum_train_size=min(3,len(history)-1),window=min(7,len(history))) if len(history)>=4 else None
+    except ValueError as exc:error(422,str(exc))
+    payload={'sku':sku,'warehouse_id':warehouse_id,'observation_count':len(history),'forecast':result,'backtest':backtest,'source':'persisted tenant sales observations'}
+    audit(s,ctx,'intelligence.persisted_forecast',{'sku':sku,'warehouse_id':warehouse_id,'observations':len(history),'horizon':horizon,'method':result['selected']['method']})
+    trace_operation('persisted-demand-forecast',oid,'forecast',{'sku':sku,'observations':len(history),'horizon':horizon},{'forecast_points':len(result['selected']['forecast'])})
+    return payload
+
+@app.get(P+'/intelligence/inventory-from-records/{sku}')
+def intelligence_inventory_from_records(sku:str,warehouse_id:str|None=None,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
+    product=s.scalar(select(Product).where(Product.org_id==oid,Product.sku==sku))
+    if not product:error(404,"SKU not found")
+    stock_query=select(Stock).where(Stock.org_id==oid,Stock.product_id==product.id)
+    if warehouse_id:stock_query=stock_query.where(Stock.warehouse_id==warehouse_id)
+    stocks=s.scalars(stock_query).all()
+    if warehouse_id and not s.scalar(select(Warehouse.id).where(Warehouse.org_id==oid,Warehouse.id==warehouse_id)):error(404,"Warehouse not found")
+    on_hand=sum(x.quantity-x.reserved for x in stocks)
+    observations=s.scalars(select(SalesObservation).where(SalesObservation.org_id==oid,SalesObservation.product_id==product.id).order_by(SalesObservation.period.desc()).limit(90)).all()
+    if len(observations)<1:error(422,"At least one persisted daily sales observation is required")
+    daily={}
+    for item in observations:daily[item.period]=daily.get(item.period,0)+item.units
+    values=list(daily.values());average=sum(values)/len(values);variance=sum((x-average)**2 for x in values)/len(values)
+    offer_query=select(Offer).where(Offer.org_id==oid,Offer.product_id==product.id,Offer.supplier_id.in_(select(Supplier.id).where(Supplier.org_id==oid,Supplier.active==True)))
+    offers=s.scalars(offer_query).all();lead=max((x.lead_days for x in offers),default=0)
+    safety=calculate_safety_stock(variance**0.5,lead,1.65)
+    reorder=calculate_reorder_point(average,lead,safety['safety_stock_units'])
+    result={'sku':sku,'warehouse_id':warehouse_id,'on_hand_units':on_hand,'average_daily_demand':round(average,4),'daily_demand_stddev':round(variance**0.5,4),'lead_time_days':lead,'safety_stock':safety,'reorder_policy':reorder,'inventory_cover':calculate_days_inventory(on_hand,average),'stockout_risk':calculate_stockout_risk(on_hand,average,lead),'source':'persisted tenant sales, inventory and supplier offers'}
+    audit(s,ctx,'intelligence.persisted_inventory_policy',{'sku':sku,'warehouse_id':warehouse_id,'on_hand_units':on_hand,'reorder_point':reorder['reorder_point_units']})
+    trace_operation('persisted-inventory-policy',oid,'inventory_policy',{'sku':sku,'on_hand_units':on_hand,'lead_time_days':lead},{'risk_level':result['stockout_risk']['risk_level']})
+    return result
 
 @app.post(P+'/intelligence/forecast')
 def intelligence_forecast(data:ForecastRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
