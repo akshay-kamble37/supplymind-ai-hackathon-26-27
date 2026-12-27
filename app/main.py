@@ -543,3 +543,111 @@ from . import memory
 from . import mcp_credentials
 
 from . import monitoring,incidents,portfolio,offer_policies
+
+
+# Tenant-scoped deterministic intelligence services.
+# Results are persisted in the existing audit/domain-event ledger; calculations
+# never mutate stock, purchase orders, supplier records or external systems.
+from .demand_forecasting import forecast_demand, rolling_backtest
+from .inventory_intelligence import (
+    safety_stock as calculate_safety_stock,
+    reorder_point as calculate_reorder_point,
+    economic_order_quantity as calculate_eoq,
+    days_of_inventory as calculate_days_inventory,
+    stockout_risk as calculate_stockout_risk,
+    abc_xyz_classification,
+)
+from .spreadsheet_intelligence import read_csv as intelligence_read_csv, profile_table, suggest_supply_chain_columns, clean_records
+from .supplier_intelligence import supplier_scorecard
+from .provider_integrations import integration_status
+
+class ForecastRequest(Schema):
+    sku:str=Field(min_length=1,max_length=60)
+    demand:list[float]=Field(min_length=3,max_length=5000)
+    horizon:int=Field(default=7,ge=1,le=90)
+    window:int=Field(default=7,ge=1,le=5000)
+    season_length:int|None=Field(default=None,ge=1,le=5000)
+    run_backtest:bool=True
+
+class InventoryPolicyRequest(Schema):
+    on_hand_units:float=Field(ge=0,le=10**9)
+    average_daily_demand:float=Field(ge=0,le=10**7)
+    daily_demand_stddev:float=Field(default=0,ge=0,le=10**7)
+    lead_time_days:float=Field(ge=0,le=3650)
+    service_factor:float=Field(default=1.65,ge=0,le=10)
+    annual_demand:float=Field(default=0,ge=0,le=10**10)
+    order_cost:float=Field(default=0,ge=0,le=10**10)
+    annual_holding_cost_per_unit:float=Field(default=0,ge=0,le=10**10)
+
+class SpreadsheetProfileRequest(Schema):
+    records:list[dict]=Field(min_length=1,max_length=50000)
+
+class SupplierScorecardRequest(Schema):
+    deliveries:list[dict]=Field(min_length=1,max_length=10000)
+    quality_events:list[dict]=Field(default_factory=list,max_length=10000)
+
+class SegmentationRequest(Schema):
+    items:list[dict]=Field(min_length=1,max_length=10000)
+
+@app.get(P+'/intelligence/providers')
+def intelligence_providers(ctx=Depends(org_context,scope="function")):
+    # Configuration readiness only; this is not a live provider health check.
+    return {'providers':integration_status(),'health_checked':False}
+
+@app.post(P+'/intelligence/forecast')
+def intelligence_forecast(data:ForecastRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
+    result=forecast_demand(data.demand,data.horizon,data.window,data.season_length)
+    backtest=rolling_backtest(data.demand,minimum_train_size=min(3,max(2,len(data.demand)-1)),window=min(data.window,len(data.demand))) if data.run_backtest and len(data.demand)>=4 else None
+    payload={'sku':data.sku,'forecast':result,'backtest':backtest,'input_observations':len(data.demand),'method':'deterministic_baseline'}
+    audit(s,ctx,'intelligence.forecast',payload)
+    return payload
+
+@app.post(P+'/intelligence/inventory-policy')
+def intelligence_inventory_policy(data:InventoryPolicyRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    safety=calculate_safety_stock(data.daily_demand_stddev,data.lead_time_days,data.service_factor)
+    reorder=calculate_reorder_point(data.average_daily_demand,data.lead_time_days,safety['safety_stock_units'])
+    cover=calculate_days_inventory(data.on_hand_units,data.average_daily_demand)
+    risk_result=calculate_stockout_risk(data.on_hand_units,data.average_daily_demand,data.lead_time_days)
+    eoq=None
+    if data.annual_demand>0 and data.order_cost>0 and data.annual_holding_cost_per_unit>0:
+        eoq=calculate_eoq(data.annual_demand,data.order_cost,data.annual_holding_cost_per_unit)
+    result={'safety_stock':safety,'reorder_policy':reorder,'inventory_cover':cover,'stockout_risk':risk_result,'economic_order_quantity':eoq}
+    audit(s,ctx,'intelligence.inventory_policy',result)
+    return result
+
+@app.post(P+'/intelligence/spreadsheet/profile')
+def intelligence_spreadsheet_profile(data:SpreadsheetProfileRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    profile=profile_table(data.records)
+    result={'profile':profile,'suggested_columns':suggest_supply_chain_columns(data.records),'cleaning_preview':clean_records(data.records)}
+    audit(s,ctx,'intelligence.spreadsheet_profile',{'rows':profile['row_count'],'columns':profile['column_count'],'duplicates':profile['duplicate_rows']})
+    return result
+
+@app.post(P+'/intelligence/spreadsheet/csv')
+async def intelligence_spreadsheet_csv(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    content=await request.body()
+    try:
+        records=intelligence_read_csv(content)
+        result={'profile':profile_table(records),'suggested_columns':suggest_supply_chain_columns(records),'cleaning_preview':clean_records(records)}
+    except ValueError as exc:
+        error(422,str(exc))
+    audit(s,ctx,'intelligence.spreadsheet_csv_profile',{'rows':len(records),'columns':len(records[0]) if records else 0})
+    return result
+
+@app.post(P+'/intelligence/supplier-scorecard')
+def intelligence_supplier_scorecard(data:SupplierScorecardRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    result=supplier_scorecard(data.deliveries,data.quality_events)
+    audit(s,ctx,'intelligence.supplier_scorecard',{'delivery_observations':result['delivery_observations'],'quality_inspected_units':result['quality_inspected_units']})
+    return result
+
+@app.post(P+'/intelligence/abc-xyz')
+def intelligence_abc_xyz(data:SegmentationRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    result=abc_xyz_classification(data.items)
+    audit(s,ctx,'intelligence.abc_xyz',{'item_count':len(result)})
+    return {'classifications':result,'method':'ABC annual consumption value; XYZ population coefficient of variation'}
+
+@app.get(P+'/intelligence/history')
+def intelligence_history(limit:int=20,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    limit=max(1,min(limit,100))
+    entries=list(s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action.like('intelligence.%')).order_by(Audit.at.desc(),Audit.id.desc()).limit(limit)))
+    return {'runs':[{'id':x.id,'action':x.action,'detail':x.detail,'created_at':x.at,'actor_id':x.actor_id} for x in entries]}
