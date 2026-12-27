@@ -214,3 +214,70 @@ def clean_records(records: list[dict[str, Any]], drop_empty_rows: bool = True) -
             cleaned.append(normalized)
     return {"records": cleaned, "removed_empty_rows": removed,
             "remaining_rows": len(cleaned)}
+
+
+def read_xlsx_all(data: bytes) -> dict[str, list[dict[str, Any]]]:
+    """Read every worksheet with openpyxl in read-only/data-only mode."""
+    if len(data) > MAX_BYTES:
+        raise ValueError("Upload exceeds the 8 MiB limit")
+    try:
+        import openpyxl
+        workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
+    except Exception:
+        raise ValueError("Invalid or unsupported XLSX workbook") from None
+    result = {}
+    try:
+        if len(workbook.sheetnames) > 20:
+            raise ValueError("Workbook exceeds the 20 worksheet limit")
+        for name in workbook.sheetnames:
+            sheet = workbook[name]
+            rows = []
+            for row in sheet.iter_rows(values_only=True):
+                rows.append(list(row))
+                if len(rows) > MAX_ROWS + 1:
+                    raise ValueError("Worksheet exceeds the row limit")
+            if rows and any(any(value is not None for value in row) for row in rows):
+                result[name[:120]] = _validate_matrix(rows)
+        if not result:
+            raise ValueError("Workbook contains no non-empty worksheets")
+        return result
+    finally:
+        workbook.close()
+
+
+def build_xlsx(records: list[dict[str, Any]], sheet_name: str = "SupplyMind") -> bytes:
+    """Create a bounded values-only workbook; never writes formulas."""
+    if not records or len(records) > MAX_ROWS:
+        raise ValueError("Export must contain between 1 and 50,000 rows")
+    columns = list(records[0])
+    if not columns or len(columns) > MAX_COLUMNS:
+        raise ValueError("Export has an invalid column count")
+    try:
+        import openpyxl
+        from openpyxl import Workbook
+        workbook = Workbook(write_only=True)
+        sheet = workbook.create_sheet(title=re.sub(r"[^A-Za-z0-9 _-]", "", sheet_name)[:31] or "SupplyMind")
+        sheet.append(columns)
+        for record in records:
+            values = []
+            for key in columns:
+                value = record.get(key)
+                if value is None:
+                    values.append(None)
+                elif isinstance(value, (int, float, bool)):
+                    values.append(value)
+                else:
+                    text = str(value)[:MAX_CELL_CHARS]
+                    values.append("'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text)
+            sheet.append(values)
+        output = io.BytesIO()
+        workbook.save(output)
+        workbook.close()
+        data = output.getvalue()
+        if len(data) > MAX_BYTES:
+            raise ValueError("Generated workbook exceeds the 8 MiB export limit")
+        return data
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("Could not generate XLSX export") from None
