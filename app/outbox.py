@@ -11,7 +11,7 @@ def dispatch_due(session, limit: int = 10) -> int:
         enabled.append("n8n")
     if os.getenv("ENABLE_TWILIO_MESSAGING", "false").lower() == "true":
         enabled.append("twilio")
-    if os.getenv("ENABLE_RESEND_OPERATIONS", "false").lower() == "true":
+    if os.getenv("ENABLE_RESEND_OPERATIONS", "false").lower() == "true" and all(os.getenv(name) for name in ("RESEND_API_KEY","RESEND_FROM","RESEND_WEBHOOK_SECRET")):
         enabled.append("resend")
     if not enabled:
         return 0
