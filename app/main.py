@@ -1022,6 +1022,13 @@ async def resend_webhook(request:Request,s=Depends(db,scope="function")):
             row.status='DELIVERED';row.delivered_at=now();row.last_error_type=None
     elif event_type in {'email.bounced','email.complained'}:
         row.status='FAILED';row.last_error_type='Resend'+('Bounce' if event_type.endswith('bounced') else 'Complaint')
+        queued=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_queued').order_by(Audit.at.desc()).limit(5000)).all()
+        source=next((x for x in queued if x.detail.get('outbox_id')==row.id),None)
+        if source and source.detail.get('recipient_hash'):
+            existing=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc()).limit(5000)).all()
+            recipient_hash=source.detail['recipient_hash']
+            if not any(secrets.compare_digest(str(x.detail.get('recipient_hash','')),recipient_hash) for x in existing):
+                s.add(Audit(org_id=row.org_id,actor_id=source.actor_id,action='communication.email_suppressed',detail={'recipient_hash':recipient_hash,'reason':event_type,'source_outbox_id':row.id},at=now()))
     elif event_type=='email.delivery_delayed':
         if row.status not in {'DELIVERED','FAILED'}:row.last_error_type='ResendDeliveryDelayed'
     else:
@@ -1186,6 +1193,10 @@ def communication_queue_email(data:OperationalEmailRequest,ctx=Depends(org_conte
     if not data.confirm_send:error(422,'Explicit email queue confirmation is required')
     recipient=data.recipient.strip().lower()
     if len(recipient)>254 or recipient.count("@")!=1 or any(ch.isspace() for ch in recipient) or "." not in recipient.rsplit("@",1)[-1] or recipient.startswith("@") or recipient.endswith("."):error(422,"A valid email recipient is required")
+    recipient_hash=hashlib.sha256(recipient.encode()).hexdigest()
+    suppression_rows=s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc()).limit(5000)).all()
+    if any(secrets.compare_digest(str(x.detail.get('recipient_hash','')),recipient_hash) for x in suppression_rows):
+        error(409,'This recipient is suppressed after a bounce or complaint')
     idem='resend:'+data.idempotency_key
     payload={'to':recipient,'subject':data.subject.strip(),'html':'<pre style="white-space:pre-wrap;font-family:Arial,sans-serif">'+html_escape(data.body)+'</pre>'}
     prior=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.idempotency_key==idem))
@@ -1194,7 +1205,7 @@ def communication_queue_email(data:OperationalEmailRequest,ctx=Depends(org_conte
         return {'outbox_id':prior.id,'status':prior.status,'duplicate_request':True}
     row=IntegrationOutbox(org_id=ctx[1].org_id,event_type='communication.email_requested',destination='resend',payload=payload,idempotency_key=idem,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
     s.add(row);s.flush()
-    audit(s,ctx,'communication.email_queued',{'outbox_id':row.id,'recipient_domain':recipient.rsplit('@',1)[-1],'subject_characters':len(data.subject),'body_characters':len(data.body)})
+    audit(s,ctx,'communication.email_queued',{'outbox_id':row.id,'recipient_domain':recipient.rsplit('@',1)[-1],'recipient_hash':recipient_hash,'subject_characters':len(data.subject),'body_characters':len(data.body)})
     return {'outbox_id':row.id,'status':'PENDING','delivery':'queued; Resend worker and verified sender required'}
 
 
