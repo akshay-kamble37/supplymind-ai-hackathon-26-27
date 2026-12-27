@@ -76,7 +76,7 @@ async def _speak(exotel, stream_sid: str, text: str, language: str,
             if kind=="audio":
                 audio=base64.b64decode(event.get("data",{}).get("audio",""),validate=True)
                 pending.extend(audio)
-                chunk_size=1600
+                chunk_size=3200
                 while len(pending)>=chunk_size:
                     chunk=bytes(pending[:chunk_size]);del pending[:chunk_size]
                     async with send_lock:
@@ -169,7 +169,7 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
                         speak_task=asyncio.create_task(_speak(websocket,stream_sid,greeting,greet_language,speaker_for(greet_language),send_lock))
                     elif kind=="media":
                         payload=event.get("media",{}).get("payload")
-                        if isinstance(payload,str) and len(payload)<=8192:
+                        if isinstance(payload,str) and len(payload)<=12000:
                             await stt.send(json.dumps({"event":"audio_input","audio":payload}))
                     elif kind=="dtmf":
                         digit=str(event.get("dtmf",{}).get("digit") or "")
