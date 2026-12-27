@@ -212,7 +212,9 @@ navigation; existing backend modules have not been deleted.
 
 A separate consent-gated voice-agent route now uses Exotel's bidirectional
 Connect Voice AI stream. It requires separate recipient call consent, explicit
-approval to place the call, and explicit consent for Sarvam to process audio. The backend authenticates each WebSocket with a
+approval to place the call, explicit consent for Sarvam to process audio, and
+separate consent plus the `ALLOW_HOSTED_AI_DATA=true` setting if a hosted LLM
+will process the transcript. The backend authenticates each WebSocket with a
 per-call random token, forwards in-memory 8 kHz PCM frames to Sarvam Saaras v4
 realtime STT, passes final transcripts to the configured SupplyMind model,
 and streams Bulbul v4 Flash linear16 audio back to Exotel. It supports
