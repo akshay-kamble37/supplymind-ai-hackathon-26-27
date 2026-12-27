@@ -384,9 +384,18 @@ def build_xlsx_with_formulas(records: list[dict[str, Any]],
                 safe_values.append(value)
             sheet.append(safe_values)
         max_row=len(records)+1
-        max_column=len(columns)
+        target_columns=[]
+        for cell in formulas:
+            if not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]*",cell or ""):
+                raise ValueError("Formula target must be a valid cell coordinate")
+            target_columns.append(coordinate_to_tuple(cell)[1])
+        max_column=max([len(columns),*target_columns])
+        if max_column>MAX_COLUMNS:
+            raise ValueError("Formula export exceeds the 250-column limit")
+        for column in range(len(columns)+1,max_column+1):
+            sheet.cell(1,column).value="Calculated "+str(column)
         for cell,formula in formulas.items():
-            if not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]*",cell or "") or not isinstance(formula,str):
+            if not isinstance(formula,str):
                 raise ValueError("Formula target must be a valid cell coordinate")
             row,column=coordinate_to_tuple(cell)
             if row<2 or row>max_row or column>max_column:
