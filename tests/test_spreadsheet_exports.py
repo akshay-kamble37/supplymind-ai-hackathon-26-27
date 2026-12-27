@@ -3,7 +3,7 @@ import io
 import openpyxl
 import pytest
 
-from app.spreadsheet_intelligence import build_xlsx, read_xlsx_all, profile_table
+from app.spreadsheet_intelligence import build_xlsx, read_xlsx_all, profile_table, join_records, pivot_records
 
 
 def workbook_bytes():
@@ -40,3 +40,23 @@ def test_xlsx_export_creates_values_only_workbook_and_escapes_formulas():
 def test_xlsx_export_rejects_empty_and_oversized_input():
     with pytest.raises(ValueError):
         build_xlsx([])
+
+
+def test_bounded_worksheet_join_preserves_one_to_many_matches():
+    left=[{"SKU":"A","Demand":"3"},{"SKU":"B","Demand":"4"}]
+    right=[{"Item":"A","Stock":"5"},{"Item":"A","Stock":"6"}]
+    result=join_records(left,right,"SKU","Item","left")
+    assert result["result_rows"]==3
+    assert result["matched_left_rows"]==1
+    assert result["records"][0]["right_Item"]=="A"
+    assert result["records"][2]["Stock"] is None
+
+
+def test_pivot_summary_groups_counts_and_numeric_totals():
+    result=pivot_records([{"Supplier":"A","Cost":"10"},{"Supplier":"A","Cost":"12"},{"Supplier":"B","Cost":"7"}],"Supplier","Cost")
+    assert result["records"]==[{"group":"A","count":2,"sum":22.0},{"group":"B","count":1,"sum":7.0}]
+
+
+def test_join_rejects_unbounded_or_invalid_join_types():
+    with pytest.raises(ValueError):
+        join_records([{"a":"1"}],[{"b":"1"}],"a","b","outer")
