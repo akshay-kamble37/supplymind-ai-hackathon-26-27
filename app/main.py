@@ -1255,7 +1255,7 @@ async def twilio_inbound(request:Request,s=Depends(db,scope="function")):
         row.consent_source='twilio_keyword'
         row.updated_at=now()
         if not opted_in:
-            pending=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==row.org_id,IntegrationOutbox.destination=='twilio',IntegrationOutbox.status=='PENDING')).all()
+            pending=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==row.org_id,IntegrationOutbox.destination=='twilio',IntegrationOutbox.status=='PENDING').with_for_update()).all()
             expected=('whatsapp:' if channel=='whatsapp' else '')+sender
             for message_row in pending:
                 if str(message_row.payload.get('to',''))==expected:
