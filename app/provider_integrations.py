@@ -61,7 +61,7 @@ def send_resend_email(to: str, subject: str, html: str, approved: bool = False) 
         {"Authorization": "Bearer " + key})
 
 
-def send_twilio_message(to: str, body: str, approved: bool = False) -> dict:
+def send_twilio_message(to: str, body: str, approved: bool = False, status_callback: str | None = None) -> dict:
     if not approved or os.getenv("ENABLE_TWILIO_MESSAGING", "false").lower() != "true":
         raise RuntimeError("Messaging requires explicit approval and ENABLE_TWILIO_MESSAGING")
     sid, token, sender = (os.getenv(x, "") for x in
@@ -70,7 +70,7 @@ def send_twilio_message(to: str, body: str, approved: bool = False) -> dict:
         raise RuntimeError("Twilio account credentials and sender are required")
     if not to or len(to) > 32 or not body or len(body) > 1500:
         raise ValueError("Invalid message fields")
-    form = urllib.parse.urlencode({"To": to, "From": sender, "Body": body}).encode()
+    fields={"To": to, "From": sender, "Body": body}\n    if status_callback and status_callback.startswith("https://"):\n        fields["StatusCallback"]=status_callback\n    form = urllib.parse.urlencode(fields).encode()
     auth = base64.b64encode((sid + ":" + token).encode()).decode()
     request = urllib.request.Request(
         f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
@@ -171,3 +171,12 @@ def exotel_outbound_call(from_number: str, to_number: str,
         raise RuntimeError(f"Exotel request failed with HTTP {exc.code}") from None
     except (urllib.error.URLError, TimeoutError, ValueError):
         raise RuntimeError("Exotel is temporarily unavailable") from None
+
+
+def verify_twilio_signature(url: str, params: dict[str, str], signature: str, auth_token: str) -> bool:
+    """Verify Twilio's X-Twilio-Signature for form-encoded callbacks."""
+    import base64
+    values=url+"".join(key+str(params[key]) for key in sorted(params))
+    digest_value=hmac.new(auth_token.encode(),values.encode(),hashlib.sha1).digest()
+    expected=base64.b64encode(digest_value).decode()
+    return hmac.compare_digest(expected,signature or "")
