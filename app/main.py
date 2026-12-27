@@ -878,7 +878,7 @@ def intelligence_abc_xyz(data:SegmentationRequest,ctx=Depends(org_context,scope=
 def intelligence_history(limit:int=20,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     limit=max(1,min(limit,100))
     entries=list(s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action.like('intelligence.%')).order_by(Audit.at.desc(),Audit.id.desc()).limit(limit)))
-    return {'runs':[{'id':x.id,'action':x.action,'detail':x.detail,'created_at':x.at,'actor_id':x.actor_id} for x in entries]}
+    return {'runs':[{'id':x.id,'action':x.action,'detail':{k:v for k,v in x.detail.items() if k not in {'callback_token_hash','stream_token_hash','stream_expires_at'}},'created_at':x.at,'actor_id':x.actor_id} for x in entries]}
 
 
 # Optional multilingual and voice provider actions. Every outbound call requires
