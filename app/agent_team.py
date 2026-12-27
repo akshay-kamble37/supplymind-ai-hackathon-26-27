@@ -276,7 +276,7 @@ def fallback_agent_selection(message):
     return selected
 
 
-def manager_agent(state):
+def _manager_agent_impl(state):
     """
     Selects the specialist agents needed for the request.
     """
@@ -626,11 +626,25 @@ def make_agent_node(agent_key):
     return execute
 
 
+def manager_agent(state):
+    result=_manager_agent_impl(state)
+    try:
+        organization_id=state.get("snapshot",{}).get("organization_id")
+        if organization_id:
+            from .observability import trace_operation
+            trace_operation("langgraph-manager-selection",organization_id,"langgraph_node",
+                {"workflow":state.get("workflow"),"message_characters":len(state.get("message",""))},
+                {"selection_mode":result.get("selection_mode"),"selected_agent_count":len(result.get("selected_agents",[]))})
+    except Exception:
+        pass
+    return result
+
+
 # --------------------------------------------------
 # 8. FINAL MANAGER REPORT
 # --------------------------------------------------
 
-def report_agent(state):
+def _report_agent_impl(state):
 
     outputs = state["agent_outputs"]
     partial_agents = [
@@ -757,6 +771,22 @@ def report_agent(state):
     return {
         "final_report": report
     }
+
+
+def report_agent(state):
+    result=_report_agent_impl(state)
+    try:
+        organization_id=state.get("snapshot",{}).get("organization_id")
+        report=result.get("final_report",{})
+        if organization_id:
+            from .observability import trace_operation
+            trace_operation("langgraph-final-report",organization_id,"langgraph_node",
+                {"specialist_count":len(state.get("agent_outputs",{}))},
+                {"mode":report.get("mode"),"recommended_action_count":len(report.get("recommended_actions",[])),
+                 "risk_count":len(report.get("major_risks",[]))})
+    except Exception:
+        pass
+    return result
 
 
 # --------------------------------------------------
