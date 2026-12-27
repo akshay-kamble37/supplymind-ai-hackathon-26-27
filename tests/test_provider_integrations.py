@@ -1,8 +1,9 @@
 import pytest
+import base64, hashlib, hmac, json, time, urllib.parse
 
 from app.provider_integrations import (
     integration_status, sarvam_translate, sarvam_text_to_speech,
-    exotel_outbound_call, send_resend_email,
+    exotel_outbound_call, send_resend_email, verify_resend_webhook,
 )
 from app.observability import trace_operation
 
@@ -67,5 +68,45 @@ def test_resend_email_requires_enablement_and_passes_idempotency(monkeypatch):
     with pytest.raises(ValueError):
         send_resend_email("buyer@example.com", "Test", "Hello", approved=True,
                           idempotency_key="bad key")
+
+
+
+
+def test_resend_svix_signature_and_timestamp_are_verified(monkeypatch):
+    secret_bytes=b"test-webhook-secret"
+    secret="whsec_"+base64.b64encode(secret_bytes).decode()
+    raw=b'{"type":"email.delivered","data":{"email_id":"mail_123"}}'
+    headers={"svix-id":"evt_123","svix-timestamp":str(int(time.time()))}
+    signed=headers["svix-id"].encode()+b"."+headers["svix-timestamp"].encode()+b"."+raw
+    signature=base64.b64encode(hmac.new(secret_bytes,signed,hashlib.sha256).digest()).decode()
+    headers["svix-signature"]="v1,"+signature
+    assert verify_resend_webhook(raw,headers,secret)
+    assert not verify_resend_webhook(raw+b"tampered",headers,secret)
+    headers["svix-timestamp"]="1"
+    assert not verify_resend_webhook(raw,headers,secret)
+
+
+def test_exotel_call_includes_status_callback(monkeypatch):
+    import app.provider_integrations as providers
+    monkeypatch.setenv("ENABLE_EXOTEL","true")
+    monkeypatch.setenv("EXOTEL_ACCOUNT_SID","sid")
+    monkeypatch.setenv("EXOTEL_API_KEY","key")
+    monkeypatch.setenv("EXOTEL_API_TOKEN","token")
+    monkeypatch.setenv("EXOTEL_CALLER_ID","08000000000")
+    monkeypatch.setenv("EXOTEL_API_HOST","api.in.exotel.com")
+    captured={}
+    class FakeResponse:
+        status=200
+        def __enter__(self):return self
+        def __exit__(self,*args):return False
+        def read(self,n):return b'{"Call":{"Sid":"call_123"}}'
+    def fake_urlopen(request,timeout):
+        captured["form"]=urllib.parse.parse_qs(request.data.decode())
+        return FakeResponse()
+    monkeypatch.setattr(providers.urllib.request,"urlopen",fake_urlopen)
+    result=exotel_outbound_call("+919876543210","+919876543211",approved=True,status_callback="https://example.com/status?token=longsecret")
+    assert result["response"]["Call"]["Sid"]=="call_123"
+    assert captured["form"]["StatusCallbackEvents[]"]==["answered","terminal"]
+    assert captured["form"]["StatusCallbackContentType"]==["application/json"]
 
 
