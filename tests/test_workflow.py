@@ -837,6 +837,8 @@ def test_communication_consent_and_outbox_idempotency(setup):
  first=post(a,root+'/communications/messages',message,202)
  second=post(a,root+'/communications/messages',message,202)
  assert first['outbox_id']==second['outbox_id'] and second['duplicate_request'] is True
+ changed=dict(message);changed['body']='Different content'
+ post(a,root+'/communications/messages',changed,409)
  payload['opted_in']=False;payload['consent_confirmed']=False
  assert post(a,root+'/communications/consent',payload)['opted_in'] is False
  message['idempotency_key']='test-message-0002'
