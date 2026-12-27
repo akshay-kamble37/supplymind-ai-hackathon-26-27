@@ -915,11 +915,13 @@ def communication_queue_message(data:OperationalMessageRequest,ctx=Depends(org_c
     consent=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==ctx[1].org_id,CommunicationConsent.channel==data.channel,CommunicationConsent.recipient_hash==key))
     if not consent or not consent.opted_in:error(403,'Recipient has not opted in or has opted out')
     idem='twilio:'+data.idempotency_key
+    recipient=('whatsapp:' if data.channel=='whatsapp' else '')+data.recipient
+    message_payload={'channel':data.channel,'to':recipient,'body':data.body}
     prior=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.idempotency_key==idem))
     if prior:
+        if prior.payload!=message_payload:error(409,'Idempotency key was already used with different message content')
         return {'outbox_id':prior.id,'status':prior.status,'duplicate_request':True}
-    recipient=('whatsapp:' if data.channel=='whatsapp' else '')+data.recipient
-    row=IntegrationOutbox(org_id=ctx[1].org_id,event_type='communication.message_requested',destination='twilio',payload={'channel':data.channel,'to':recipient,'body':data.body},idempotency_key=idem,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
+    row=IntegrationOutbox(org_id=ctx[1].org_id,event_type='communication.message_requested',destination='twilio',payload=message_payload,idempotency_key=idem,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
     s.add(row);s.flush()
     audit(s,ctx,'communication.message_queued',{'outbox_id':row.id,'channel':data.channel,'recipient_hash':key,'body_characters':len(data.body)})
     return {'outbox_id':row.id,'status':'PENDING','channel':data.channel,'delivery':'queued; worker and provider configuration required'}
