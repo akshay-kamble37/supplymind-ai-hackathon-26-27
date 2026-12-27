@@ -983,7 +983,7 @@ def communication_queue_email(data:OperationalEmailRequest,ctx=Depends(org_conte
     guard(ctx,{'admin','manager'})
     if not data.confirm_send:error(422,'Explicit email queue confirmation is required')
     recipient=data.recipient.strip().lower()
-    if not re.fullmatch(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\\.[A-Z0-9-]+)+",recipient,re.I):error(422,'A valid email recipient is required')
+    if len(recipient)>254 or recipient.count("@")!=1 or any(ch.isspace() for ch in recipient) or "." not in recipient.rsplit("@",1)[-1] or recipient.startswith("@") or recipient.endswith("."):error(422,"A valid email recipient is required")
     idem='resend:'+data.idempotency_key
     payload={'to':recipient,'subject':data.subject.strip(),'html':'<pre style="white-space:pre-wrap;font-family:Arial,sans-serif">'+html_escape(data.body)+'</pre>'}
     prior=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.idempotency_key==idem))
