@@ -863,7 +863,6 @@ def test_resend_email_queue_is_confirmed_and_idempotent(setup):
 
 
 def test_n8n_outbox_waits_for_signed_completion_callback(setup,monkeypatch):
- from datetime import timedelta
  from app.db import IntegrationOutbox,now
  from app import outbox
  a,f,o,root,order=setup
@@ -874,7 +873,7 @@ def test_n8n_outbox_waits_for_signed_completion_callback(setup,monkeypatch):
   row=IntegrationOutbox(org_id=org_id,event_type='test.workflow',destination='n8n',payload={'event':'test'},idempotency_key='n8n-test-0001',status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
   s.add(row);s.flush();outbox_id=row.id
   other_rows=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.destination=='n8n',IntegrationOutbox.status=='PENDING',IntegrationOutbox.id!=outbox_id)).all()
-  for other in other_rows:other.next_attempt_at=now()+timedelta(days=1)
+  for other in other_rows:other.next_attempt_at=now()+86400
  with Session.begin() as s:
   assert outbox.dispatch_due(s)==1
  with Session.begin() as s:
