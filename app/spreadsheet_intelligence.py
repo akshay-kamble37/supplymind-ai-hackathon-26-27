@@ -13,7 +13,8 @@ import math
 import re
 import zipfile
 from collections import Counter
-from datetime import datetime\nfrom statistics import mean, median, pstdev
+from datetime import datetime
+from statistics import mean, median, pstdev
 from pathlib import PurePosixPath
 from typing import Any
 from xml.etree import ElementTree as ET
