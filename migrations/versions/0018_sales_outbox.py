@@ -56,11 +56,13 @@ def upgrade():
         sa.CheckConstraint("channel IN ('sms','whatsapp')"),
         sa.UniqueConstraint("org_id", "channel", "recipient_hash", name="uq_communication_consent"),
     )
+    op.create_index("ix_communication_consents_org_id", "communication_consents", ["org_id"])
     op.create_index("ix_communication_consent_lookup", "communication_consents", ["org_id", "channel", "recipient_hash"])
 
 
 def downgrade():
     op.drop_index("ix_communication_consent_lookup", table_name="communication_consents")
+    op.drop_index("ix_communication_consents_org_id", table_name="communication_consents")
     op.drop_table("communication_consents")
     op.drop_index("ix_outbox_dispatch", table_name="integration_outbox")
     op.drop_index("ix_integration_outbox_org_id", table_name="integration_outbox")
