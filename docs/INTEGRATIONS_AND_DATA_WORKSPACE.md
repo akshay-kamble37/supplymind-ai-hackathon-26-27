@@ -132,3 +132,23 @@ CVE-2026-137940 only, with all other backend findings still failing the audit.
 Remove this exception as soon as a patched Pillow release is available and
 the dependency tree resolves it. This is a documented residual dependency risk,
 not a claim that the package is patched.
+
+
+## Multi-sheet Excel and operational email additions
+
+The XLSX workbook endpoint profiles up to 20 worksheets per workbook using
+read-only, cached-value mode. It never evaluates formulas or macros. The
+cleaned workbook export writes values only, applies spreadsheet-formula
+injection protection to text cells, and is bounded by the row, column, cell
+and file-size limits. The workspace exports the selected worksheet's cleaned
+preview; per-sheet previews remain available in the API response.
+
+Operational email is now queued through the same durable outbox using the
+Resend destination. Only admin/manager users can queue an email, an explicit
+confirmation and unique idempotency key are required, and the message is
+escaped as plain text before HTML wrapping. The worker dispatches only when
+`ENABLE_RESEND_OPERATIONS=true` and the Resend API key and verified sender
+are configured. Provider acceptance is recorded as SENT, not DELIVERED;
+delivery/bounce webhook ingestion and suppression-list synchronization remain
+release gates. Do not enable live email until the sender domain and webhook
+configuration have been verified.
