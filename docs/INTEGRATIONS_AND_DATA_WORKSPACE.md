@@ -171,10 +171,12 @@ are absent, the endpoint returns a clear validation/service error rather than
 pretending OCR succeeded.
 
 The invoice reconciliation endpoint compares a user-entered invoice total
-(in paise) against one organization-scoped persisted purchase record. It
-returns the variance, tolerance and a MATCHED or REVIEW_REQUIRED status. It
-does not validate tax lines, supplier identity, line-item quantities, goods
-receipts or payment status, and it never posts accounting or purchasing changes.
+(in paise) against one organization-scoped persisted purchase record. Optional
+line items are checked against that purchase's product SKU, aggregate quantity
+and unit price. It returns the variance, tolerance, line checks and a MATCHED
+or REVIEW_REQUIRED status. It does not validate tax lines, supplier identity,
+goods receipts or payment status, and it never posts accounting or purchasing
+changes.
 
 ## Exotel and Resend callbacks
 
