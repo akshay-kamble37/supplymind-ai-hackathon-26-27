@@ -901,6 +901,7 @@ class SpeechRequest(Schema):
 class ExotelVoiceCallRequest(Schema):
     to_number:str=Field(min_length=9,max_length=16)
     recipient_consented:bool=False
+    allow_external_processing:bool=False
     confirm_call:bool=False
 
 class ExotelCallRequest(Schema):
@@ -938,8 +939,8 @@ def intelligence_speech(data:SpeechRequest,ctx=Depends(org_context,scope="functi
 @app.post(P+'/intelligence/exotel/call')
 def intelligence_exotel_call(data:ExotelCallRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin'})
-    if not data.confirm_call or not data.recipient_consented:
-        error(400,'Explicit call confirmation and recipient consent are required')
+    if not data.confirm_call or not data.recipient_consented or not data.allow_external_processing:
+        error(400,'Explicit call confirmation, recipient consent and audio-processing consent are required')
     base=os.getenv('PUBLIC_BASE_URL','').rstrip('/')
     if not base.startswith('https://'):error(503,'A public HTTPS base URL is required for Exotel callbacks')
     callback_token=secrets.token_urlsafe(32)
