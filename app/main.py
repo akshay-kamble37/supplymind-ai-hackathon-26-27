@@ -899,7 +899,7 @@ def intelligence_executive_report(ctx=Depends(org_context,scope="function"),s=De
 def communication_consent(data:CommunicationConsentRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'})
     recipient=data.recipient.strip()
-    if not re.fullmatch(r'\\+[1-9][0-9]{7,14}',recipient):error(422,'Recipient must be an E.164 phone number')
+    if not re.fullmatch(r'\+[1-9][0-9]{7,14}',recipient):error(422,'Recipient must be an E.164 phone number')
     if data.opted_in and not data.consent_confirmed:error(422,'Explicit recipient consent confirmation is required')
     key=digest(data.channel+':'+recipient)
     row=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==ctx[1].org_id,CommunicationConsent.channel==data.channel,CommunicationConsent.recipient_hash==key))
@@ -965,13 +965,11 @@ async def twilio_inbound(request:Request,s=Depends(db,scope="function")):
     else:
         return Response(content='<Response/>',media_type='application/xml')
     recipient_hash=digest(channel+':'+sender)
-    row=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==os.getenv('DEFAULT_COMMUNICATION_ORG_ID',''),CommunicationConsent.channel==channel,CommunicationConsent.recipient_hash==recipient_hash))
-    # Phone consent is organization-scoped; inbound keywords cannot safely infer
-    # which tenant owns a shared phone number. Update only an unambiguous match.
-    if not row:
-        matches=s.scalars(select(CommunicationConsent).where(CommunicationConsent.channel==channel,CommunicationConsent.recipient_hash==recipient_hash)).all()
-        if len(matches)==1:row=matches[0]
-    if row:
+    matches=s.scalars(select(CommunicationConsent).where(CommunicationConsent.channel==channel,CommunicationConsent.recipient_hash==recipient_hash)).all()
+    # STOP applies globally to every tenant consent for this sender. START is
+    # re-enabled only when the recipient maps to one unambiguous tenant record.
+    targets=matches if not opted_in else (matches if len(matches)==1 else [])
+    for row in targets:
         row.opted_in=opted_in
         row.consent_source='twilio_keyword'
         row.updated_at=now()
