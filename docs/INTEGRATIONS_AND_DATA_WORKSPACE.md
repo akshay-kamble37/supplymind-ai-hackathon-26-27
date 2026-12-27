@@ -11,7 +11,7 @@ The authenticated organization API now exposes:
 - `GET /intelligence/history`: recent persisted calculation audit records.
 - `GET /intelligence/providers`: credential/configuration readiness only, not a live health check.
 
-The linked Intelligence Workspace is available at `/static/intelligence.html`. It uses the existing session cookie and selected organization scope. CSV is supported in the browser UI; XLSX parsing remains available as a bounded service function but is not yet wired to a browser upload route. Spreadsheet inputs are limited by the parser to 8 MiB, 50,000 data rows and 250 columns. XLSX formulas are not evaluated and macros are rejected.
+The linked Intelligence Workspace is available at `/static/intelligence.html`. It uses the existing session cookie and selected organization scope. CSV and XLSX are supported in the browser UI, with a formula-injection-safe cleaned CSV export. Spreadsheet inputs are limited by the parser to 8 MiB, 50,000 data rows and 250 columns. XLSX formulas are not evaluated and macros are rejected.
 
 ## Integrations
 
