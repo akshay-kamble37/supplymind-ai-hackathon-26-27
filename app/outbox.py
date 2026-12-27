@@ -10,7 +10,7 @@ def dispatch_due(session, limit: int = 10) -> int:
         return 0
     rows=session.scalars(
         select(IntegrationOutbox).where(
-            IntegrationOutbox.destination=="n8n",
+            IntegrationOutbox.destination.in_(("n8n","twilio")),
             IntegrationOutbox.status=="PENDING",
             IntegrationOutbox.next_attempt_at<=now(),
         ).order_by(IntegrationOutbox.created_at,IntegrationOutbox.id).limit(max(1,min(limit,50)))
@@ -19,16 +19,27 @@ def dispatch_due(session, limit: int = 10) -> int:
     for row in rows:
         row.attempts += 1
         try:
-            result=trigger_n8n_webhook({**row.payload,"outbox_id":row.id,"idempotency_key":row.idempotency_key},approved=True)
-            response=result.get("response",{})
-            row.provider_reference=str(response.get("executionId") or response.get("id") or "")[:120] or None
-            row.status="DELIVERED"
-            row.delivered_at=now()
-            row.last_error_type=None
-            delivered+=1
+            if row.destination=="n8n":
+                result=trigger_n8n_webhook({**row.payload,"outbox_id":row.id,"idempotency_key":row.idempotency_key},approved=True)
+                response=result.get("response",{})
+                row.provider_reference=str(response.get("executionId") or response.get("id") or "")[:120] or None
+                row.status="DELIVERED"
+                row.delivered_at=now()
+                row.last_error_type=None
+                delivered+=1
+            elif row.destination=="twilio":
+                # Ambiguous timeouts must not trigger duplicate customer messages.
+                from .provider_integrations import send_twilio_message
+                result=send_twilio_message(row.payload["to"],row.payload["body"],approved=True)
+                response=result.get("response",{})
+                row.provider_reference=str(response.get("sid") or "")[:120] or None
+                row.status="DELIVERED"
+                row.delivered_at=now()
+                row.last_error_type=None
+                delivered+=1
         except Exception as exc:
             row.last_error_type=type(exc).__name__
-            if row.attempts>=6:
+            if row.destination=="twilio" or row.attempts>=6:
                 row.status="FAILED"
             else:
                 row.next_attempt_at=now()+min(3600,15*(2**(row.attempts-1)))
