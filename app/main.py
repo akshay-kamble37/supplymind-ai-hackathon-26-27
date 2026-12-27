@@ -244,7 +244,7 @@ def ready(request:Request,s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0017_receipts': error(503,'Database schema upgrade required')
+  if revision!='0018_sales_outbox': error(503,'Database schema upgrade required')
  worker=getattr(request.app.state,'worker_status',None)
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo','worker_state':worker.get('state') if worker else 'DISABLED','mcp_active':any(getattr(route,'path',None)=='/mcp' for route in request.app.router.routes)}
 @app.post('/api/v1/auth/register',status_code=201)
@@ -857,3 +857,25 @@ async def n8n_callback(request:Request,s=Depends(db,scope="function")):
     try:return accept_callback(s,payload)
     except LookupError:error(404,'Outbox event not found')
     except ValueError as exc:error(422,str(exc))
+
+
+@app.post(P+'/intelligence/documents/pdf')
+async def intelligence_document_pdf(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','procurement','finance','auditor'})
+    from .document_intelligence import extract_document
+    content=await request.body()
+    filename=request.headers.get('x-filename','document.pdf')
+    try:result=extract_document(content,filename)
+    except ValueError as exc:error(422,str(exc))
+    audit(s,ctx,'intelligence.document_extracted',{'document_type':result['document_type'],'pages':result['pages'],'content_sha256':result['content_sha256'],'extracted_field_names':[k for k,v in result['extracted_fields'].items() if v]})
+    trace_operation('document-intelligence',ctx[1].org_id,'document_extract',{'pages':result['pages'],'characters':result['character_count']},{'document_type':result['document_type'],'fields_found':sum(v is not None for v in result['extracted_fields'].values())})
+    return result
+
+@app.get(P+'/intelligence/executive-report')
+def intelligence_executive_report(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','finance','auditor'})
+    from .executive_reporting import build_executive_report
+    result=build_executive_report(s,ctx[1].org_id)
+    audit(s,ctx,'intelligence.executive_report_generated',{'kpis':result['kpis']})
+    trace_operation('executive-report',ctx[1].org_id,'executive_report',{'organization_id':ctx[1].org_id},{'open_orders':result['kpis']['open_orders'],'open_disruptions':result['kpis']['open_disruptions']})
+    return result
