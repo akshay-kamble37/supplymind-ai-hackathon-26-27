@@ -59,7 +59,7 @@ def browser_flow(browser,url,tag):
     wait_ui(page)
     expect(page.get_by_role('heading',level=1,name='Product catalog',exact=True)).to_be_visible()
     expect(page.locator('.workflow-guide')).to_have_count(0)
-    nav(page,'Products & partners');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
     expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
     fill_form(page,'Create warehouse',{'Warehouse name':'North distribution center'})
     expect(page.get_by_role('heading',name='North distribution center')).to_be_visible(timeout=20000)
