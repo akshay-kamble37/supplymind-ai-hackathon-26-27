@@ -788,7 +788,7 @@ def build_agent_team():
 # 10. PUBLIC EXECUTION FUNCTION
 # --------------------------------------------------
 
-def run_agent_team(message, snapshot, workflow="auto"):
+def _run_agent_team_impl(message, snapshot, workflow="auto"):
 
     if workflow != "auto" and workflow not in WORKFLOW_AGENTS:
         raise ValueError(f"Unsupported workflow: {workflow}")
@@ -859,3 +859,31 @@ def run_agent_team(message, snapshot, workflow="auto"):
         "external_commitments": False,
         "external_commitment_status": "NONE_EXECUTED",
     }
+
+
+def run_agent_team(message, snapshot, workflow="auto"):
+    """Trace a complete manager/specialist run when Langfuse is enabled."""
+    import os
+    if os.getenv("ENABLE_LANGFUSE", "false").lower() != "true":
+        return _run_agent_team_impl(message, snapshot, workflow)
+    try:
+        if os.getenv("LANGFUSE_HOST") and not os.getenv("LANGFUSE_BASE_URL"):
+            os.environ["LANGFUSE_BASE_URL"] = os.environ["LANGFUSE_HOST"]
+        from langfuse import get_client
+        client = get_client()
+        with client.start_as_current_observation(
+            as_type="agent", name="supplymind-agent-team",
+            input={"workflow": workflow, "message_characters": len(message or ""),
+                   "snapshot_order_id": snapshot.get("order", {}).get("id")},
+        ) as span:
+            result = _run_agent_team_impl(message, snapshot, workflow)
+            span.update(output={
+                "execution_status": result.get("execution_status"),
+                "selected_agents": result.get("selected_agents", []),
+                "tool_event_count": len(result.get("events", [])),
+            })
+        client.flush()
+        return result
+    except Exception:
+        # Observability is best-effort and must never block planning.
+        return _run_agent_team_impl(message, snapshot, workflow)
