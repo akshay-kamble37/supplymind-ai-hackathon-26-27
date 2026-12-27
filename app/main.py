@@ -1,4 +1,4 @@
-import os, hashlib, json, secrets, time, re, logging
+import os, hashlib, json, secrets, time, re, logging, urllib.parse
 from html import escape as html_escape
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -900,6 +900,33 @@ def intelligence_exotel_call(data:ExotelCallRequest,ctx=Depends(org_context,scop
     token_hash=hashlib.sha256(callback_token.encode()).hexdigest()
     audit(s,ctx,'intelligence.exotel_call_started',{'call_sid':str(call_sid)[:120],'recipient':'[redacted]','status_code':result.get('status_code'),'callback_token_hash':token_hash})
     return {'status':'submitted','call_sid':call_sid,'status_code':result.get('status_code'),'status_callback_configured':True,'recording_enabled':False}
+
+
+@app.post('/api/v1/integrations/resend/webhook')
+async def resend_webhook(request:Request,s=Depends(db,scope="function")):
+    from .provider_integrations import verify_resend_webhook
+    raw=await request.body()
+    secret=os.getenv('RESEND_WEBHOOK_SECRET','')
+    headers={k.lower():v for k,v in request.headers.items()}
+    if not secret or not verify_resend_webhook(raw,headers,secret):error(401,'Invalid Resend webhook signature')
+    try:event=json.loads(raw)
+    except (ValueError,UnicodeError):error(422,'Invalid Resend webhook payload')
+    if not isinstance(event,dict):error(422,'Invalid Resend webhook payload')
+    event_type=str(event.get('type') or '')
+    data=event.get('data') or {}
+    email_id=str(data.get('email_id') or data.get('id') or '')[:120]
+    if not email_id:error(422,'Missing Resend email reference')
+    row=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.destination=='resend',IntegrationOutbox.provider_reference==email_id).order_by(IntegrationOutbox.created_at.desc()))
+    if not row:return {'received':True,'matched':False}
+    if event_type=='email.delivered':
+        row.status='DELIVERED';row.delivered_at=now();row.last_error_type=None
+    elif event_type in {'email.bounced','email.complained'}:
+        row.status='FAILED';row.last_error_type='Resend'+('Bounce' if event_type.endswith('bounced') else 'Complaint')
+    elif event_type=='email.delivery_delayed':
+        row.last_error_type='ResendDeliveryDelayed'
+    else:
+        return {'received':True,'matched':True,'ignored':True}
+    return {'received':True,'matched':True,'status':row.status}
 
 
 @app.post('/api/v1/integrations/exotel/status')
