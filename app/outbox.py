@@ -30,8 +30,8 @@ def dispatch_due(session, limit: int = 10) -> int:
                 result=trigger_n8n_webhook({**row.payload,"outbox_id":row.id,"idempotency_key":row.idempotency_key},approved=True)
                 response=result.get("response",{})
                 row.provider_reference=str(response.get("executionId") or response.get("id") or "")[:120] or None
-                row.status="DELIVERED"
-                row.delivered_at=now()
+                row.status="SENT"
+                row.delivered_at=None
                 row.last_error_type=None
                 delivered+=1
             elif row.destination=="resend":
@@ -70,9 +70,17 @@ def accept_callback(session, payload: dict) -> dict:
     row=session.get(IntegrationOutbox,outbox_id)
     if not row or row.destination!="n8n":
         raise LookupError("Outbox event not found")
-    # Callback is idempotent: repeated success notifications do not create work.
-    if payload.get("status")=="success" and row.status!="DELIVERED":
+    execution_id=str(payload.get("execution_id") or "")[:120]
+    if execution_id and row.provider_reference and execution_id!=row.provider_reference:
+        raise ValueError("Callback execution reference does not match the dispatched workflow")
+    status=payload.get("status")
+    if status=="success" and row.status=="SENT":
         row.status="DELIVERED"
         row.delivered_at=now()
-        row.provider_reference=str(payload.get("execution_id") or "")[:120] or row.provider_reference
+        row.last_error_type=None
+        row.provider_reference=execution_id or row.provider_reference
+    elif status=="failure" and row.status=="SENT":
+        row.status="FAILED"
+        row.last_error_type="N8nExecutionFailure"
+        row.provider_reference=execution_id or row.provider_reference
     return {"outbox_id":row.id,"status":row.status}
