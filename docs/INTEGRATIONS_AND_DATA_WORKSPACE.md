@@ -31,8 +31,8 @@ Gemini inference remains controlled by the existing hosted-inference consent fla
 ## Remaining release gates
 
 - Persist normalized demand history and connect forecast APIs to tenant SKU/warehouse time series instead of caller-supplied sample values.
-- Connect forecasting and inventory services to the LangGraph specialist agents and tool execution context.
-- Add XLSX browser upload/export, durable import records and malware scanning.
+- Connect caller-supplied forecast history to tenant SKU/warehouse sales records and expose forecasts as first-class specialist tools in LangGraph.
+- Add durable spreadsheet import records, formula-aware export policy and malware scanning.
 - Add a transactional outbox, idempotent provider callbacks, delivery status, retry/dead-letter handling and opt-out storage.
 - Add Langfuse traces to all agent-team runs and tool nodes, not only the intelligence API operations.
 - Complete PostgreSQL migration coverage, provider account tests, browser/E2E tests, security review and deployment smoke tests.
