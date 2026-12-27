@@ -64,3 +64,18 @@ def test_outbox_dispatch_is_disabled_by_default(monkeypatch):
         def scalars(self, *args, **kwargs):
             raise AssertionError("disabled dispatch must not query or send")
     assert dispatch_due(NeverQueried()) == 0
+
+
+def test_scanned_pdf_ocr_is_never_enabled_without_explicit_server_opt_in(monkeypatch):
+    import io
+    from pypdf import PdfWriter
+    output=io.BytesIO()
+    writer=PdfWriter()
+    writer.add_blank_page(width=300,height=300)
+    writer.write(output)
+    data=output.getvalue()
+    result=extract_document(data,"blank-scan.pdf",allow_local_ocr=False)
+    assert result["ocr_images_processed"]==0
+    monkeypatch.setenv("ENABLE_LOCAL_OCR","false")
+    with pytest.raises(ValueError,match="ENABLE_LOCAL_OCR"):
+        extract_document(data,"blank-scan.pdf",allow_local_ocr=True)
