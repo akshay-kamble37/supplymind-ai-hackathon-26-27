@@ -76,7 +76,7 @@ def test_tool_registry_execution(setup):
  for t in tools:
   assert t['output_schema'] and t['permissions']
   r=post(a,root+'/tools/execute',{'name':t['name'],'arguments':{'order_id':order}});assert r['tool']==t['name'] and r['trace_id'] and isinstance(r['result'],dict)
- assert len([x for x in get(a,root+'/records/audit') if x['action']=='tool.executed'])==35
+ assert len([x for x in get(a,root+'/records/audit') if x['action']=='tool.executed'])==37
  post(o,root+'/tools/execute',{'name':'get_inventory','arguments':{'order_id':order}},404)
  post(a,root+'/tools/execute',{'name':'arbitrary_sql','arguments':{'order_id':order}},404)
  post(a,root+'/tools/execute',{'name':'get_inventory','arguments':{'order_id':order,'org_id':'forged'}},422)
