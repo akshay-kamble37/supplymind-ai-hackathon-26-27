@@ -88,7 +88,7 @@ def abc_xyz_classification(items: list[dict]) -> list[dict]:
     for item in ordered:
         share = item["annual_consumption_value"] / total if total else 0.0
         cumulative += share
-        abc = "A" if cumulative - share < 0.8 else ("B" if cumulative - share < 0.95 else "C")
+        abc = "A" if cumulative <= 0.8 else ("B" if cumulative <= 0.95 else "C")
         cv = item["cv"]
         xyz = "X" if cv is not None and cv <= 0.5 else ("Y" if cv is not None and cv <= 1.0 else ("Z" if cv is not None else "UNCLASSIFIED"))
         result.append({"sku": item["sku"], "abc": abc, "xyz": xyz,
