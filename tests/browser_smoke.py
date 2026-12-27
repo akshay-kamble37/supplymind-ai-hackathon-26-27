@@ -84,7 +84,7 @@ def browser_flow(browser,url,tag):
     stock.get_by_label('Total quantity' if tag=='render' else 'Quantity',exact=True).fill('120')
     stock.get_by_role('button',name='Record stock' if tag=='render' else 'Save stock',exact=True).click()
     expect(page.get_by_role('row').filter(has=page.get_by_role('cell',name='Test component',exact=True)).get_by_role('cell',name='120',exact=True).first).to_be_visible(timeout=20000)
-    wait_ui(page);nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    wait_ui(page);nav(page,'Inventory');wait_ui(page);tab(page,'Warehouse directory');wait_ui(page)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
     # Existing account must sign in after logout, and in a fresh browser context.
     page.get_by_role('button',name='Sign out',exact=True).click()
@@ -100,7 +100,7 @@ def browser_flow(browser,url,tag):
     page.goto(url,wait_until='networkidle')
     fill_form(page,'Sign in',{'Email':tag+'@example.test','Password':'local-test-password-12345'})
     expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(11,timeout=20000)
-    wait_ui(page);nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    wait_ui(page);nav(page,'Inventory');wait_ui(page);tab(page,'Warehouse directory');wait_ui(page)
     expect(page.get_by_role('heading',name='North logistics center')).to_be_visible(timeout=20000)
     expect(page.get_by_text('1 product lines · 120 available · 0 reserved',exact=True)).to_be_visible()
     nav(page,'Logistics');wait_ui(page);tab(page,'Route planning');wait_ui(page)
@@ -122,7 +122,7 @@ def browser_flow(browser,url,tag):
             visited.append(name.strip())
     page.set_viewport_size({'width':390,'height':844})
     if tag=='next':page.get_by_role('button',name='Menu +',exact=True).click()
-    nav(page,'Inventory');wait_ui(page);tab(page,'Warehouses');wait_ui(page)
+    nav(page,'Inventory');wait_ui(page);tab(page,'Warehouse directory');wait_ui(page)
     expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
     for selector in ('nav[aria-label="Main navigation"]','[aria-label="Section pages"]','h1:visible'):
         box=page.locator(selector).first.bounding_box()
