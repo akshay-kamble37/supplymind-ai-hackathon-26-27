@@ -914,7 +914,7 @@ def communication_consent(data:CommunicationConsentRequest,ctx=Depends(org_conte
 def communication_queue_message(data:OperationalMessageRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'})
     if not data.confirm_send:error(422,'Explicit send confirmation is required')
-    if not re.fullmatch(r'\\+[1-9][0-9]{7,14}',data.recipient):error(422,'Recipient must be an E.164 phone number')
+    if not re.fullmatch(r'\+[1-9][0-9]{7,14}',data.recipient):error(422,'Recipient must be an E.164 phone number')
     key=digest(data.channel+':'+data.recipient)
     consent=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==ctx[1].org_id,CommunicationConsent.channel==data.channel,CommunicationConsent.recipient_hash==key))
     if not consent or not consent.opted_in:error(403,'Recipient has not opted in or has opted out')
