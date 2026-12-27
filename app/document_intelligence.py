@@ -6,6 +6,7 @@ import re
 MAX_PDF_BYTES=10*1024*1024
 MAX_PAGES=100
 MAX_TEXT_CHARS=500_000
+MAX_OCR_IMAGES=20
 
 def extract_document(data: bytes, filename: str, allow_local_ocr: bool = False) -> dict:
     if not data or len(data)>MAX_PDF_BYTES:
@@ -37,7 +38,7 @@ def extract_document(data: bytes, filename: str, allow_local_ocr: bool = False) 
                 extracted=[]
                 for page in reader.pages:
                     for image_file in page.images:
-                        if sum(len(x) for x in extracted)>=MAX_TEXT_CHARS:
+                        if ocr_images_processed>=MAX_OCR_IMAGES or sum(len(x) for x in extracted)>=MAX_TEXT_CHARS:
                             break
                         try:
                             with Image.open(image_io.BytesIO(image_file.data)) as image:
