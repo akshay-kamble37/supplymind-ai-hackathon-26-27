@@ -1258,7 +1258,7 @@ async def twilio_inbound(request:Request,s=Depends(db,scope="function")):
             pending=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==row.org_id,IntegrationOutbox.destination=='twilio',IntegrationOutbox.status=='PENDING')).all()
             expected=('whatsapp:' if channel=='whatsapp' else '')+sender
             for message_row in pending:
-                if str(message_row.payload.get('to','')).removeprefix('whatsapp:')==sender or str(message_row.payload.get('to',''))==expected:
+                if str(message_row.payload.get('to',''))==expected:
                     message_row.status='CANCELLED'
                     message_row.last_error_type='RecipientOptedOut'
     message='You have been unsubscribed from SupplyMind messages.' if not opted_in else 'You are subscribed to SupplyMind messages.'
