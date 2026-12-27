@@ -154,7 +154,7 @@ def gemini_request(payload, timeout=15):
         ) from None
 
 
-def request(path, payload, timeout=15):
+def _request_impl(path, payload, timeout=15):
 
     if hosted_enabled():
 
@@ -366,3 +366,28 @@ def follow_up(message, allowed, events, history):
         timeout=15
     )
 
+
+
+def request(path, payload, timeout=15):
+    """Trace model invocation metadata without sending prompts or responses to Langfuse."""
+    provider=ai_provider() if hosted_enabled() else "local"
+    model=chat_model() or "unconfigured"
+    prompt_chars=0
+    for message in payload.get("messages",[]) if isinstance(payload,dict) else []:
+        content=message.get("content","") if isinstance(message,dict) else ""
+        prompt_chars+=len(content) if isinstance(content,str) else len(json.dumps(content,ensure_ascii=False))
+    try:
+        result=_request_impl(path,payload,timeout)
+    except Exception as exc:
+        try:
+            from .observability import trace_operation
+            trace_operation("llm-inference","system","llm_request",{"provider":provider,"model":model,"path":path,"prompt_characters":prompt_chars},{"status":"error","error_type":type(exc).__name__})
+        except Exception:
+            pass
+        raise
+    try:
+        from .observability import trace_operation
+        trace_operation("llm-inference","system","llm_request",{"provider":provider,"model":model,"path":path,"prompt_characters":prompt_chars},{"status":"success","response_model":str(result.get("model") or model)[:120]})
+    except Exception:
+        pass
+    return result
