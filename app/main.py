@@ -1025,7 +1025,7 @@ async def resend_webhook(request:Request,s=Depends(db,scope="function")):
         queued=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_queued').order_by(Audit.at.desc())).all()
         source=next((x for x in queued if x.detail.get('outbox_id')==row.id),None)
         if source and source.detail.get('recipient_hash'):
-            existing=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc()).limit(5000)).all()
+            existing=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc())).all()
             recipient_hash=source.detail['recipient_hash']
             if not any(secrets.compare_digest(str(x.detail.get('recipient_hash','')),recipient_hash) for x in existing):
                 s.add(Audit(org_id=row.org_id,actor_id=source.actor_id,action='communication.email_suppressed',detail={'recipient_hash':recipient_hash,'reason':event_type,'source_outbox_id':row.id},at=now()))
@@ -1194,7 +1194,7 @@ def communication_queue_email(data:OperationalEmailRequest,ctx=Depends(org_conte
     recipient=data.recipient.strip().lower()
     if len(recipient)>254 or recipient.count("@")!=1 or any(ch.isspace() for ch in recipient) or "." not in recipient.rsplit("@",1)[-1] or recipient.startswith("@") or recipient.endswith("."):error(422,"A valid email recipient is required")
     recipient_hash=hashlib.sha256(recipient.encode()).hexdigest()
-    suppression_rows=s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc()).limit(5000)).all()
+    suppression_rows=s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc())).all()
     if any(secrets.compare_digest(str(x.detail.get('recipient_hash','')),recipient_hash) for x in suppression_rows):
         error(409,'This recipient is suppressed after a bounce or complaint')
     idem='resend:'+data.idempotency_key
