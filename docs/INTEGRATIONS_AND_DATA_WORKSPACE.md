@@ -260,3 +260,10 @@ products, available stock units, open orders, active shipments and open
 disruptions. No customer names, supplier contacts, item-level records, call
 audio or transcripts are stored. The assistant is informational and cannot
 perform or claim business writes over the phone.
+
+
+n8n outbox events now remain in SENT after the webhook accepts the trigger.
+Only a valid HMAC-signed completion callback transitions them to DELIVERED;
+a signed failure callback transitions them to FAILED. Callback execution IDs
+must match the execution reference returned by n8n, and repeated callbacks are
+idempotent. This separates workflow acceptance from workflow completion.
