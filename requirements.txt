@@ -11,7 +11,8 @@ simpy==4.1.1
 networkx>=3.4,<4
 ortools>=9.12,<10
 mcp>=1.20,<2
-pypdf>=6,<7
+pypdf>=7.2,<8
+Pillow>=13.1,<14
 reportlab>=4.4,<5
 langfuse>=5,<6
 google-genai>=1,<2
