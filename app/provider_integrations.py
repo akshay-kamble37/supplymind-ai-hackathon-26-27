@@ -18,18 +18,21 @@ from typing import Any
 
 
 def integration_status() -> dict[str, dict[str, Any]]:
-    specs = {
-        "resend": ("RESEND_API_KEY", "ENABLE_RESEND_OPERATIONS"),
-        "twilio": ("TWILIO_ACCOUNT_SID", "ENABLE_TWILIO_MESSAGING"),
-        "sarvam": ("SARVAM_API_KEY", "ENABLE_SARVAM"),
-        "n8n": ("N8N_WEBHOOK_URL", "ENABLE_N8N_WEBHOOKS"),
-        "exotel": ("EXOTEL_API_KEY", "ENABLE_EXOTEL"),
-        "langfuse": ("LANGFUSE_PUBLIC_KEY", "ENABLE_LANGFUSE"),
+    requirements = {
+        "resend": (("RESEND_API_KEY", "RESEND_FROM"), "ENABLE_RESEND_OPERATIONS"),
+        "twilio": (("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"), "ENABLE_TWILIO_MESSAGING"),
+        "sarvam": (("SARVAM_API_KEY",), "ENABLE_SARVAM"),
+        "n8n": (("N8N_WEBHOOK_URL", "N8N_WEBHOOK_SECRET"), "ENABLE_N8N_WEBHOOKS"),
+        "exotel": (("EXOTEL_API_KEY", "EXOTEL_API_TOKEN", "EXOTEL_ACCOUNT_SID", "EXOTEL_CALLER_ID"), "ENABLE_EXOTEL"),
+        "langfuse": (("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"), "ENABLE_LANGFUSE"),
     }
-    return {name: {"configured": bool(os.getenv(secret)),
-                   "enabled": os.getenv(flag, "false").lower() == "true",
-                   "ready": bool(os.getenv(secret)) and os.getenv(flag, "false").lower() == "true"}
-            for name, (secret, flag) in specs.items()}
+    result = {}
+    for name, (secrets, flag) in requirements.items():
+        configured = all(bool(os.getenv(secret)) for secret in secrets)
+        enabled = os.getenv(flag, "false").lower() == "true"
+        result[name] = {"configured": configured, "enabled": enabled,
+                        "ready": configured and enabled}
+    return result
 
 
 def _post(url: str, payload: dict, headers: dict[str, str], timeout: int = 12) -> dict:
