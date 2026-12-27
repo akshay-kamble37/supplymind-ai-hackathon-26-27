@@ -128,6 +128,13 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
     try:
         async with websockets.connect(stt_uri,additional_headers={"api-subscription-key":key},
                                       open_timeout=8,close_timeout=2,max_size=2_000_000) as stt:
+            stt_send_lock=asyncio.Lock()
+            async def keep_stt_alive():
+                while True:
+                    await asyncio.sleep(25)
+                    async with stt_send_lock:
+                        await stt.send(json.dumps({"event":"ping"}))
+
             async def respond_to_caller(transcript: str, detected: str):
                 reply=await asyncio.to_thread(_assistant_reply,transcript,
                     detected if detected in SUPPORTED_LANGUAGES else "en-IN",operational_context)
@@ -160,6 +167,7 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
                         raise RuntimeError("Sarvam speech recognition session failed")
 
             transcript_task=asyncio.create_task(read_transcripts())
+            keepalive_task=asyncio.create_task(keep_stt_alive())
             try:
                 while True:
                     raw=await websocket.receive_text()
@@ -175,7 +183,8 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
                     elif kind=="media":
                         payload=event.get("media",{}).get("payload")
                         if isinstance(payload,str) and len(payload)<=12000:
-                            await stt.send(json.dumps({"event":"audio_input","audio":payload}))
+                            async with stt_send_lock:
+                                await stt.send(json.dumps({"event":"audio_input","audio":payload}))
                     elif kind=="dtmf":
                         digit=str(event.get("dtmf",{}).get("digit") or "")
                         if digit=="0":
@@ -189,13 +198,18 @@ async def run_exotel_voice_agent(websocket, organization_id: str, operational_co
                 pass
             finally:
                 transcript_task.cancel()
+                keepalive_task.cancel()
                 try:await transcript_task
+                except BaseException:pass
+                try:await keepalive_task
                 except BaseException:pass
                 if speak_task and not speak_task.done():
                     speak_task.cancel()
                     try:await speak_task
                     except BaseException:pass
-                try:await stt.send(json.dumps({"event":"end"}))
+                try:
+                    async with stt_send_lock:
+                        await stt.send(json.dumps({"event":"end"}))
                 except Exception:pass
     except Exception:
         try:await websocket.close(code=1011,reason="Voice agent session ended")
