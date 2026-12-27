@@ -40,6 +40,29 @@ class RouteResult(ResultModel):
     routes:Rows|None=None
     reason:str|None=None
     single_leg_candidate:Object|None=None
+class PersistedForecastResult(ResultModel):
+    status:str
+    observations:int
+    forecast:dict[str,Any]|None=None
+    backtest:dict[str,Any]|None=None
+    sku:str|None=None
+    required_observations:int|None=None
+    source:str|None=None
+    period_semantics:str|None=None
+class PersistedInventoryPolicyResult(ResultModel):
+    status:str
+    on_hand_units:int|None=None
+    sku:str|None=None
+    reason:str|None=None
+    average_daily_demand:float|None=None
+    demand_stddev:float|None=None
+    lead_time_days:int|None=None
+    safety_stock:dict[str,Any]|None=None
+    reorder_policy:dict[str,Any]|None=None
+    inventory_cover:dict[str,Any]|None=None
+    stockout_risk:dict[str,Any]|None=None
+    source:str|None=None
+
 OUTPUT_MODELS={
  'get_inventory':model('InventoryResult',inventory=Rows),
  'check_stock_availability':model('AvailabilityResult',available=int,requested=int),
@@ -76,8 +99,8 @@ OUTPUT_MODELS={
  'optimize_supply_chain_plan':IntegratedResult,
  'simulate_recovery_plan':model('RecoverySimulationResult',scenario=Object,scope=str),
  'optimize_delivery_route':RouteResult,
- 'forecast_sku_demand':model('PersistedForecastResult',status=str,observations=int,forecast=Object|None,backtest=Object|None,sku=str|None,required_observations=int|None,source=str|None,period_semantics=str|None),
- 'calculate_inventory_policy':model('PersistedInventoryPolicyResult',status=str,on_hand_units=int|None,sku=str|None,reason=str|None,average_daily_demand=float|None,demand_stddev=float|None,lead_time_days=int|None,safety_stock=Object|None,reorder_policy=Object|None,inventory_cover=Object|None,stockout_risk=Object|None,source=str|None),
+ 'forecast_sku_demand':PersistedForecastResult,
+ 'calculate_inventory_policy':PersistedInventoryPolicyResult,
 }
 def validate_result(name,value):
     return OUTPUT_MODELS[name].model_validate(value).model_dump(mode='json',exclude_unset=True)
