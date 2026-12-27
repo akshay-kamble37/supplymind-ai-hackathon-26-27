@@ -871,19 +871,33 @@ def run_agent_team(message, snapshot, workflow="auto"):
             os.environ["LANGFUSE_BASE_URL"] = os.environ["LANGFUSE_HOST"]
         from langfuse import get_client
         client = get_client()
-        with client.start_as_current_observation(
+        observation = client.start_as_current_observation(
             as_type="agent", name="supplymind-agent-team",
             input={"workflow": workflow, "message_characters": len(message or ""),
                    "snapshot_order_id": snapshot.get("order", {}).get("id")},
-        ) as span:
-            result = _run_agent_team_impl(message, snapshot, workflow)
-            span.update(output={
-                "execution_status": result.get("execution_status"),
-                "selected_agents": result.get("selected_agents", []),
-                "tool_event_count": len(result.get("events", [])),
-            })
-        client.flush()
-        return result
+        )
     except Exception:
-        # Observability is best-effort and must never block planning.
         return _run_agent_team_impl(message, snapshot, workflow)
+
+    result = None
+    try:
+        with observation as span:
+            result = _run_agent_team_impl(message, snapshot, workflow)
+            try:
+                span.update(output={
+                    "execution_status": result.get("execution_status"),
+                    "selected_agents": result.get("selected_agents", []),
+                    "tool_event_count": len(result.get("events", [])),
+                })
+            except Exception:
+                pass
+    except Exception:
+        # Never rerun an agent workflow after it has started merely because
+        # the observability exporter failed.
+        if result is None:
+            raise
+    try:
+        client.flush()
+    except Exception:
+        pass
+    return result
