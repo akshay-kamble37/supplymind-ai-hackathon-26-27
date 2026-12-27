@@ -230,7 +230,7 @@ verification requires valid provider accounts and a reachable WSS deployment.
 
 The implementation follows Exotel's documented bidirectional media protocol
 and 8 kHz linear16 audio framing, and Sarvam's realtime Saaras and Bulbul
-streaming message contracts. See [Exotel WebSocket protocol](https://docs.exotel.com/exotel-agentstream/voicebot-applet),
+streaming message contracts. See [Exotel Connect Voice AI API](https://docs.exotel.com/exotel-agentstream/connect-voice-ai-api) and [Exotel WebSocket protocol](https://docs.exotel.com/exotel-agentstream/voicebot-applet),
 [Sarvam realtime STT](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming)
 and [Sarvam streaming TTS](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/streaming-api/web-socket).
 
