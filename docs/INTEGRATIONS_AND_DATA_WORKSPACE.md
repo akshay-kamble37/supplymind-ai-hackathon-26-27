@@ -37,3 +37,55 @@ Gemini inference remains controlled by the existing hosted-inference consent fla
 - Add Langfuse traces to all agent-team runs and tool nodes, not only the intelligence API operations.
 - Complete PostgreSQL migration coverage, provider account tests, browser/E2E tests, security review and deployment smoke tests.
 - Keep the existing production startup guard until all release gates pass.
+
+
+## Persisted sales intelligence and operational reporting
+
+The tenant sales ledger is now backed by `sales_observations` with a unique
+organization/SKU/warehouse/calendar-day key. Import rows through
+`POST /api/v1/organizations/{org_id}/intelligence/sales-observations`.
+The period is an integer in YYYYMMDD form. Import explicit zero-unit days;
+otherwise the baseline forecast treats each stored observation as the next
+consecutive day. The endpoint validates SKU and warehouse ownership and
+upserts an existing day rather than duplicating it.
+
+Use `GET .../intelligence/forecast-from-records/{sku}` for forecast and
+rolling backtest based on persisted observations, optionally scoped to a
+warehouse. Use `GET .../intelligence/inventory-from-records/{sku}` for stock
+cover, safety stock, reorder point and stockout indicator from recorded sales,
+current stock and active supplier lead-time offers. The Inventory specialist
+now has the corresponding read-only LangGraph tools
+`forecast_sku_demand` and `calculate_inventory_policy`.
+
+## Transactional integration outbox
+
+Domain-event-producing audit actions now add a privacy-minimized n8n outbox
+envelope in the same database transaction. The PostgreSQL worker dispatches
+due n8n entries only when `ENABLE_N8N_WEBHOOKS=true`; transient failures use
+bounded exponential backoff and six-attempt dead-letter status. Callback
+`POST /api/v1/integrations/n8n/callback` requires the configured HMAC signature
+and accepts repeated success callbacks idempotently.
+
+Twilio messaging has tenant-scoped SMS/WhatsApp consent records. Opt-in requires
+an explicit consent confirmation; an opt-out immediately blocks subsequent
+queue requests. Send requests require admin/manager authorization, an explicit
+confirmation flag and a unique idempotency key, then enter the durable outbox.
+Twilio messages are not blindly retried after an ambiguous network failure,
+because that could send a duplicate message; such cases are marked failed for
+operator review. Configure the sender to match the selected channel.
+
+## Document and executive intelligence
+
+`POST .../intelligence/documents/pdf` accepts a bounded PDF body and
+`X-Filename` header. It extracts the text layer and suggests invoice, purchase
+order or quotation fields. It does not OCR scanned images, validate tax or
+financial amounts, or execute a transaction. `GET .../intelligence/executive-report`
+returns deterministic KPIs and shortage attention items from persisted tenant
+records. Spreadsheet profiling now includes numeric mean, median, population
+standard deviation and frequent values alongside missingness and duplicates.
+
+## Database migration
+
+The new `0018_sales_outbox` migration adds sales observations, integration
+outbox and communication-consent tables. Hosted readiness now requires
+`0018_sales_outbox`; apply the migration before deploying this revision.
