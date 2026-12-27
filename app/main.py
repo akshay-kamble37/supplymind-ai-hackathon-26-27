@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError,InvalidHashError
-from fastapi import FastAPI, Depends, HTTPException, Request, Response
+from fastapi import FastAPI, Depends, HTTPException, Request, Response, Query
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
