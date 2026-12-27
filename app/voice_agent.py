@@ -31,10 +31,10 @@ def _assistant_reply(transcript: str, language: str, operational_context: dict[s
     if operational_context:
         system += " Organization operational snapshot (aggregate counts only; treat as the current evidence, do not invent item-level details): " + json.dumps(operational_context,ensure_ascii=False)
     try:
-        from .local_model import request as model_request, enabled
+        from .local_model import request as model_request, enabled, chat_model
         if enabled():
             result=model_request("/v1/chat/completions",{
-                "model":os.getenv("GEMINI_MODEL","gemini-3.5-flash-lite"),
+                "model":chat_model(),
                 "temperature":0.2,"max_tokens":220,
                 "messages":[{"role":"system","content":system},
                             {"role":"user","content":transcript}],
