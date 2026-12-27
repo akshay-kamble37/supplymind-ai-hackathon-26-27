@@ -76,6 +76,8 @@ OUTPUT_MODELS={
  'optimize_supply_chain_plan':IntegratedResult,
  'simulate_recovery_plan':model('RecoverySimulationResult',scenario=Object,scope=str),
  'optimize_delivery_route':RouteResult,
+ 'forecast_sku_demand':model('PersistedForecastResult',status=str,observations=int,forecast=Object|None,backtest=Object|None,sku=str|None,required_observations=int|None,source=str|None,period_semantics=str|None),
+ 'calculate_inventory_policy':model('PersistedInventoryPolicyResult',status=str,on_hand_units=int|None,sku=str|None,reason=str|None,average_daily_demand=float|None,demand_stddev=float|None,lead_time_days=int|None,safety_stock=Object|None,reorder_policy=Object|None,inventory_cover=Object|None,stockout_risk=Object|None,source=str|None),
 }
 def validate_result(name,value):
     return OUTPUT_MODELS[name].model_validate(value).model_dump(mode='json',exclude_unset=True)
