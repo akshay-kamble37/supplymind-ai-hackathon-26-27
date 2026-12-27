@@ -509,7 +509,7 @@ def tool_snapshot(s,oid,order_id):
  product_id=snap['order']['product_id']
  supplier_ids={o['supplier_id'] for o in snap['offers']}
  offer_ids=[o['id'] for o in snap['offers']]
- snap['sales_history']=[{'period':x.period,'units':x.units} for x in s.scalars(select(SalesObservation).where(SalesObservation.org_id==oid,SalesObservation.product_id==product_id).group_by(SalesObservation.period,SalesObservation.units).order_by(SalesObservation.period,SalesObservation.id))]
+ snap['sales_history']=[{'period':period,'units':units} for period,units in s.execute(select(SalesObservation.period,func.sum(SalesObservation.units)).where(SalesObservation.org_id==oid,SalesObservation.product_id==product_id).group_by(SalesObservation.period).order_by(SalesObservation.period))]
  snap['shipments']=[output(x) for x in s.scalars(select(Shipment).where(Shipment.org_id==oid,Shipment.order_id==order_id).order_by(Shipment.id))]
  snap['transport_providers']=[output(x) for x in rows(s,TransportProvider,oid)]
  snap['related_orders']=[output(x) for x in s.scalars(select(Order).where(Order.org_id==oid,Order.product_id==product_id).order_by(Order.id))]
