@@ -6,7 +6,7 @@ class RequestBounds:
         path=scope.get('path','')
         if scope['type']!='http' or not (path.startswith('/api/') or path.startswith('/mcp/')) or scope.get('method') in ('GET','HEAD','OPTIONS'):
             return await self.app(scope,receive,send)
-        limit=2_900_000 if path.endswith('/knowledge/pdf') else 16_384 if path.startswith('/api/v1/auth/') else 131_072
+        limit=8*1024*1024 if '/intelligence/spreadsheet/' in path else 2_900_000 if path.endswith('/knowledge/pdf') else 16_384 if path.startswith('/api/v1/auth/') else 131_072
         async def reject(status,message):
             response=JSONResponse({'detail':message},status_code=status,headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
             await response(scope,receive,send)
