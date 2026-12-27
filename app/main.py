@@ -567,6 +567,20 @@ from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xl
 from .supplier_intelligence import supplier_scorecard
 from .provider_integrations import integration_status
 
+class CommunicationConsentRequest(Schema):
+    channel:str=Field(pattern="^(sms|whatsapp)$")
+    recipient:str=Field(min_length=9,max_length=20)
+    opted_in:bool
+    consent_confirmed:bool=False
+    consent_source:str=Field(min_length=1,max_length=80)
+
+class OperationalMessageRequest(Schema):
+    channel:str=Field(pattern="^(sms|whatsapp)$")
+    recipient:str=Field(min_length=9,max_length=32)
+    body:str=Field(min_length=1,max_length=1500)
+    idempotency_key:str=Field(min_length=8,max_length=100)
+    confirm_send:bool=False
+
 class ForecastRequest(Schema):
     sku:str=Field(min_length=1,max_length=60)
     demand:list[float]=Field(min_length=3,max_length=5000)
@@ -879,3 +893,43 @@ def intelligence_executive_report(ctx=Depends(org_context,scope="function"),s=De
     audit(s,ctx,'intelligence.executive_report_generated',{'kpis':result['kpis']})
     trace_operation('executive-report',ctx[1].org_id,'executive_report',{'organization_id':ctx[1].org_id},{'open_orders':result['kpis']['open_orders'],'open_disruptions':result['kpis']['open_disruptions']})
     return result
+
+
+@app.post(P+'/communications/consent')
+def communication_consent(data:CommunicationConsentRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager'})
+    recipient=data.recipient.strip()
+    if not re.fullmatch(r'\\+[1-9][0-9]{7,14}',recipient):error(422,'Recipient must be an E.164 phone number')
+    if data.opted_in and not data.consent_confirmed:error(422,'Explicit recipient consent confirmation is required')
+    key=digest(data.channel+':'+recipient)
+    row=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==ctx[1].org_id,CommunicationConsent.channel==data.channel,CommunicationConsent.recipient_hash==key))
+    if row:
+        row.opted_in=data.opted_in;row.consent_source=data.consent_source;row.updated_by=ctx[0].id;row.updated_at=now()
+    else:
+        row=CommunicationConsent(org_id=ctx[1].org_id,channel=data.channel,recipient_hash=key,opted_in=data.opted_in,consent_source=data.consent_source,updated_by=ctx[0].id,updated_at=now());s.add(row)
+    audit(s,ctx,'communication.consent_updated',{'channel':data.channel,'recipient_hash':key,'opted_in':data.opted_in,'source':data.consent_source})
+    return {'channel':data.channel,'opted_in':row.opted_in,'recipient_reference':key,'recipient_value_stored':'hash_only'}
+
+@app.post(P+'/communications/messages',status_code=202)
+def communication_queue_message(data:OperationalMessageRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager'})
+    if not data.confirm_send:error(422,'Explicit send confirmation is required')
+    if not re.fullmatch(r'\\+[1-9][0-9]{7,14}',data.recipient):error(422,'Recipient must be an E.164 phone number')
+    key=digest(data.channel+':'+data.recipient)
+    consent=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==ctx[1].org_id,CommunicationConsent.channel==data.channel,CommunicationConsent.recipient_hash==key))
+    if not consent or not consent.opted_in:error(403,'Recipient has not opted in or has opted out')
+    idem='twilio:'+data.idempotency_key
+    prior=s.scalar(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.idempotency_key==idem))
+    if prior:
+        return {'outbox_id':prior.id,'status':prior.status,'duplicate_request':True}
+    recipient=('whatsapp:' if data.channel=='whatsapp' else '')+data.recipient
+    row=IntegrationOutbox(org_id=ctx[1].org_id,event_type='communication.message_requested',destination='twilio',payload={'channel':data.channel,'to':recipient,'body':data.body},idempotency_key=idem,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now())
+    s.add(row);s.flush()
+    audit(s,ctx,'communication.message_queued',{'outbox_id':row.id,'channel':data.channel,'recipient_hash':key,'body_characters':len(data.body)})
+    return {'outbox_id':row.id,'status':'PENDING','channel':data.channel,'delivery':'queued; worker and provider configuration required'}
+
+@app.get(P+'/communications/outbox')
+def communication_outbox(limit:int=Query(default=30,ge=1,le=100),ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','auditor'})
+    rows=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.destination=='twilio').order_by(IntegrationOutbox.created_at.desc()).limit(limit)).all()
+    return {'messages':[{'id':x.id,'event_type':x.event_type,'status':x.status,'attempts':x.attempts,'created_at':x.created_at,'delivered_at':x.delivered_at,'last_error_type':x.last_error_type} for x in rows]}
