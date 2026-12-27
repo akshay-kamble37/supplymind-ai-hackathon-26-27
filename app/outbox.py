@@ -1,0 +1,49 @@
+"""Durable outbox dispatcher. Delivery is opt-in and never blocks a DB transaction."""
+from __future__ import annotations
+import os
+from sqlalchemy import select
+from .db import IntegrationOutbox, now
+from .provider_integrations import trigger_n8n_webhook
+
+def dispatch_due(session, limit: int = 10) -> int:
+    if os.getenv("ENABLE_N8N_WEBHOOKS", "false").lower() != "true":
+        return 0
+    rows=session.scalars(
+        select(IntegrationOutbox).where(
+            IntegrationOutbox.destination=="n8n",
+            IntegrationOutbox.status=="PENDING",
+            IntegrationOutbox.next_attempt_at<=now(),
+        ).order_by(IntegrationOutbox.created_at,IntegrationOutbox.id).limit(max(1,min(limit,50)))
+    ).all()
+    delivered=0
+    for row in rows:
+        row.attempts += 1
+        try:
+            result=trigger_n8n_webhook({**row.payload,"outbox_id":row.id,"idempotency_key":row.idempotency_key},approved=True)
+            response=result.get("response",{})
+            row.provider_reference=str(response.get("executionId") or response.get("id") or "")[:120] or None
+            row.status="DELIVERED"
+            row.delivered_at=now()
+            row.last_error_type=None
+            delivered+=1
+        except Exception as exc:
+            row.last_error_type=type(exc).__name__
+            if row.attempts>=6:
+                row.status="FAILED"
+            else:
+                row.next_attempt_at=now()+min(3600,15*(2**(row.attempts-1)))
+    return delivered
+
+def accept_callback(session, payload: dict) -> dict:
+    outbox_id=payload.get("outbox_id")
+    if not isinstance(outbox_id,str) or len(outbox_id)>36:
+        raise ValueError("Invalid outbox reference")
+    row=session.get(IntegrationOutbox,outbox_id)
+    if not row or row.destination!="n8n":
+        raise LookupError("Outbox event not found")
+    # Callback is idempotent: repeated success notifications do not create work.
+    if payload.get("status")=="success" and row.status!="DELIVERED":
+        row.status="DELIVERED"
+        row.delivered_at=now()
+        row.provider_reference=str(payload.get("execution_id") or "")[:120] or row.provider_reference
+    return {"outbox_id":row.id,"status":row.status}
