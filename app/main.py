@@ -1022,7 +1022,7 @@ async def resend_webhook(request:Request,s=Depends(db,scope="function")):
             row.status='DELIVERED';row.delivered_at=now();row.last_error_type=None
     elif event_type in {'email.bounced','email.complained'}:
         row.status='FAILED';row.last_error_type='Resend'+('Bounce' if event_type.endswith('bounced') else 'Complaint')
-        queued=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_queued').order_by(Audit.at.desc()).limit(5000)).all()
+        queued=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_queued').order_by(Audit.at.desc())).all()
         source=next((x for x in queued if x.detail.get('outbox_id')==row.id),None)
         if source and source.detail.get('recipient_hash'):
             existing=s.scalars(select(Audit).where(Audit.org_id==row.org_id,Audit.action=='communication.email_suppressed').order_by(Audit.at.desc()).limit(5000)).all()
