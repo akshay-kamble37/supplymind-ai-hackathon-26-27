@@ -38,7 +38,7 @@ def _assistant_reply(transcript: str, language: str, operational_context: dict[s
                 "temperature":0.2,"max_tokens":220,
                 "messages":[{"role":"system","content":system},
                             {"role":"user","content":transcript}],
-            },timeout=12)
+            },timeout=8)
             answer=result.get("choices",[{}])[0].get("message",{}).get("content","")
             if isinstance(answer,str) and answer.strip():
                 return answer.strip()[:1800]
