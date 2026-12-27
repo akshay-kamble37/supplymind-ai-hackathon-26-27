@@ -819,7 +819,7 @@ async def intelligence_spreadsheet_join(request:Request,ctx=Depends(org_context,
     guard(ctx,{'admin','manager','procurement','finance','warehouse','auditor'})
     content=await request.body()
     try:
-        sheets=intelligence_read_xlsx_all(content)
+        sheets=await asyncio.to_thread(intelligence_read_xlsx_all,content)
         left_name=request.headers.get('x-left-sheet','')
         right_name=request.headers.get('x-right-sheet','')
         if left_name not in sheets or right_name not in sheets:error(422,'Select existing worksheet names')
@@ -834,7 +834,7 @@ async def intelligence_spreadsheet_pivot(request:Request,ctx=Depends(org_context
     guard(ctx,{'admin','manager','procurement','finance','warehouse','auditor'})
     content=await request.body()
     try:
-        sheets=intelligence_read_xlsx_all(content)
+        sheets=await asyncio.to_thread(intelligence_read_xlsx_all,content)
         sheet_name=request.headers.get('x-sheet-name','')
         if sheet_name not in sheets:error(422,'Select an existing worksheet name')
         result=intelligence_pivot_records(sheets[sheet_name],request.headers.get('x-group-by',''),request.headers.get('x-sum-column') or None)
