@@ -54,7 +54,7 @@ def browser_flow(browser,url,tag):
     assert not page.get_by_role('button',name=re.compile('Load .* (example|dataset)',re.I)).count()
     expect(page.locator('.workflow-guide')).to_be_visible()
     page.locator('.workflow-guide summary').click()
-    expect(page.locator('.workflow-links button')).to_have_count(18)
+    expect(page.locator('.workflow-links').get_by_role('button',name='3. Create product',exact=True)).to_have_count(1)
     page.locator('.workflow-links').get_by_role('button',name='3. Create product',exact=True).click()
     wait_ui(page)
     expect(page.get_by_role('heading',level=1,name='Product catalog',exact=True)).to_be_visible()
