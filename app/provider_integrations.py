@@ -20,7 +20,7 @@ from typing import Any
 
 def integration_status() -> dict[str, dict[str, Any]]:
     requirements = {
-        "resend": (("RESEND_API_KEY", "RESEND_FROM"), "ENABLE_RESEND_OPERATIONS"),
+        "resend": (("RESEND_API_KEY", "RESEND_FROM", "RESEND_WEBHOOK_SECRET"), "ENABLE_RESEND_OPERATIONS"),
         "twilio": (("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"), "ENABLE_TWILIO_MESSAGING"),
         "sarvam": (("SARVAM_API_KEY",), "ENABLE_SARVAM"),
         "n8n": (("N8N_WEBHOOK_URL", "N8N_WEBHOOK_SECRET"), "ENABLE_N8N_WEBHOOKS"),
@@ -33,6 +33,10 @@ def integration_status() -> dict[str, dict[str, Any]]:
         enabled = os.getenv(flag, "false").lower() == "true"
         result[name] = {"configured": configured, "enabled": enabled,
                         "ready": configured and enabled}
+    voice_secrets=("EXOTEL_API_KEY","EXOTEL_API_TOKEN","EXOTEL_ACCOUNT_SID","EXOTEL_CALLER_ID","SARVAM_API_KEY","SARVAM_VOICE_SPEAKER","PUBLIC_BASE_URL")
+    voice_configured=all(bool(os.getenv(secret)) for secret in voice_secrets) and os.getenv("PUBLIC_BASE_URL","").startswith("https://")
+    voice_enabled=os.getenv("ENABLE_EXOTEL","false").lower()=="true" and os.getenv("ENABLE_SARVAM","false").lower()=="true"
+    result["voice_agent"]={"configured":voice_configured,"enabled":voice_enabled,"ready":voice_configured and voice_enabled}
     return result
 
 
