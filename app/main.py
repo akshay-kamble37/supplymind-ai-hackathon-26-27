@@ -564,9 +564,14 @@ from .inventory_intelligence import (
     stockout_risk as calculate_stockout_risk,
     abc_xyz_classification,
 )
-from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xlsx as intelligence_read_xlsx, read_xlsx_all as intelligence_read_xlsx_all, build_xlsx as intelligence_build_xlsx, join_records as intelligence_join_records, pivot_records as intelligence_pivot_records, profile_table, suggest_supply_chain_columns, clean_records
+from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xlsx as intelligence_read_xlsx, read_xlsx_all as intelligence_read_xlsx_all, build_xlsx as intelligence_build_xlsx, build_xlsx_with_formulas as intelligence_build_xlsx_with_formulas, join_records as intelligence_join_records, pivot_records as intelligence_pivot_records, profile_table, suggest_supply_chain_columns, clean_records
 from .supplier_intelligence import supplier_scorecard
 from .provider_integrations import integration_status
+
+class SpreadsheetFormulaExportRequest(Schema):
+    records:list[dict]=Field(min_length=1,max_length=50000)
+    formulas:dict[str,str]=Field(min_length=1,max_length=500)
+    sheet_name:str=Field(default='SupplyMind',min_length=1,max_length=31)
 
 class InvoiceReconciliationRequest(Schema):
     purchase_id:str=Field(min_length=1,max_length=36)
@@ -792,6 +797,15 @@ async def intelligence_spreadsheet_workbook(request:Request,ctx=Depends(org_cont
     audit(s,ctx,'intelligence.spreadsheet_workbook_profiled',{'sheet_count':len(sheets),'sheet_names':list(sheets)[:20]})
     trace_operation('spreadsheet-workbook-profile',ctx[1].org_id,'spreadsheet_workbook',{'sheet_count':len(sheets)},{'status':'success'})
     return result
+
+
+@app.post(P+'/intelligence/spreadsheet/export-formulas.xlsx')
+def intelligence_spreadsheet_export_formulas(data:SpreadsheetFormulaExportRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','procurement','finance','warehouse','auditor'})
+    try:content=intelligence_build_xlsx_with_formulas(data.records,data.formulas,data.sheet_name)
+    except ValueError as exc:error(422,str(exc))
+    audit(s,ctx,'intelligence.spreadsheet_formula_exported',{'rows':len(data.records),'formula_count':len(data.formulas)})
+    return Response(content=content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={'Content-Disposition':'attachment; filename="supplymind-formula-export.xlsx"','Cache-Control':'no-store'})
 
 
 @app.post(P+'/intelligence/spreadsheet/workbook/join')
