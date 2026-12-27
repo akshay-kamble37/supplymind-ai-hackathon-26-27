@@ -1,4 +1,4 @@
-import os, hashlib, json, secrets, time, re, logging, urllib.parse
+import os, hashlib, json, secrets, time, re, logging, urllib.parse, asyncio
 from html import escape as html_escape
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -796,7 +796,7 @@ async def intelligence_spreadsheet_xlsx(request:Request,ctx=Depends(org_context,
 async def intelligence_spreadsheet_workbook(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     content=await request.body()
     try:
-        sheets=intelligence_read_xlsx_all(content)
+        sheets=await asyncio.to_thread(intelligence_read_xlsx_all,content)
         result={'sheet_count':len(sheets),'sheets':{name:{'profile':profile_table(records),'suggested_columns':suggest_supply_chain_columns(records),'cleaning_preview':clean_records(records)} for name,records in sheets.items()}}
     except ValueError as exc:
         error(422,str(exc))
@@ -1113,7 +1113,7 @@ async def intelligence_document_pdf(request:Request,ctx=Depends(org_context,scop
     from .document_intelligence import extract_document
     content=await request.body()
     filename=request.headers.get('x-filename','document.pdf')
-    try:result=extract_document(content,filename,allow_local_ocr=request.headers.get('x-enable-ocr','false').lower()=='true')
+    try:result=await asyncio.to_thread(extract_document,content,filename,allow_local_ocr=request.headers.get('x-enable-ocr','false').lower()=='true')
     except ValueError as exc:error(422,str(exc))
     audit(s,ctx,'intelligence.document_extracted',{'document_type':result['document_type'],'pages':result['pages'],'content_sha256':result['content_sha256'],'extracted_field_names':[k for k,v in result['extracted_fields'].items() if v]})
     trace_operation('document-intelligence',ctx[1].org_id,'document_extract',{'pages':result['pages'],'characters':result['character_count']},{'document_type':result['document_type'],'fields_found':sum(v is not None for v in result['extracted_fields'].values())})
