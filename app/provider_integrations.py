@@ -70,7 +70,10 @@ def send_twilio_message(to: str, body: str, approved: bool = False, status_callb
         raise RuntimeError("Twilio account credentials and sender are required")
     if not to or len(to) > 32 or not body or len(body) > 1500:
         raise ValueError("Invalid message fields")
-    fields={"To": to, "From": sender, "Body": body}\n    if status_callback and status_callback.startswith("https://"):\n        fields["StatusCallback"]=status_callback\n    form = urllib.parse.urlencode(fields).encode()
+    fields={"To": to, "From": sender, "Body": body}
+    if status_callback and status_callback.startswith("https://"):
+        fields["StatusCallback"]=status_callback
+    form = urllib.parse.urlencode(fields).encode()
     auth = base64.b64encode((sid + ":" + token).encode()).decode()
     request = urllib.request.Request(
         f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
