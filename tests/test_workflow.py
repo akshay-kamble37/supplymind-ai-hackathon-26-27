@@ -807,3 +807,45 @@ def test_recovery_comparison_and_traceable_delegation(setup,monkeypatch):
     assert all(d['source_trace_id'] in traces for d in result['delegation_decisions'])
     assert get(a,root+'/dashboard')['committed_paise']==0
     assert post(a,root+'/agent-runs/'+r['id']+'/request-approval')['status']=='AWAITING_APPROVAL'
+
+
+def test_persisted_sales_forecast_and_inventory_policy(setup):
+ a,f,o,root,order=setup
+ product=get(a,root+'/records/products')[0]
+ stock=get(a,root+'/records/inventory')[0]
+ rows=[
+  {'sku':product['sku'],'warehouse_id':stock['warehouse_id'],'period':20261201,'units':12},
+  {'sku':product['sku'],'warehouse_id':stock['warehouse_id'],'period':20261202,'units':0},
+  {'sku':product['sku'],'warehouse_id':stock['warehouse_id'],'period':20261203,'units':18},
+ ]
+ result=post(a,root+'/intelligence/sales-observations',{'source':'test_import','rows':rows})
+ assert result['saved_rows']==3
+ # Re-import is an upsert, not a duplicate.
+ rows[0]['units']=14
+ assert post(a,root+'/intelligence/sales-observations',{'source':'test_import','rows':rows})['saved_rows']==3
+ forecast=get(a,root+'/intelligence/forecast-from-records/'+product['sku'])
+ assert forecast['observation_count']==3 and forecast['source']=='persisted tenant sales observations'
+ policy=get(a,root+'/intelligence/inventory-from-records/'+product['sku']+'?warehouse_id='+stock['warehouse_id'])
+ assert policy['on_hand_units']>=0 and policy['reorder_policy']['reorder_point_units']>=0
+
+
+def test_communication_consent_and_outbox_idempotency(setup):
+ a,f,o,root,order=setup
+ payload={'channel':'sms','recipient':'+919876543210','opted_in':True,'consent_confirmed':True,'consent_source':'verified_test_consent'}
+ assert post(a,root+'/communications/consent',payload)['opted_in'] is True
+ message={'channel':'sms','recipient':'+919876543210','body':'SupplyMind test notification','idempotency_key':'test-message-0001','confirm_send':True}
+ first=post(a,root+'/communications/messages',message,202)
+ second=post(a,root+'/communications/messages',message,202)
+ assert first['outbox_id']==second['outbox_id'] and second['duplicate_request'] is True
+ payload['opted_in']=False;payload['consent_confirmed']=False
+ assert post(a,root+'/communications/consent',payload)['opted_in'] is False
+ message['idempotency_key']='test-message-0002'
+ post(a,root+'/communications/messages',message,403)
+
+
+def test_executive_report_is_tenant_scoped(setup):
+ a,f,o,root,order=setup
+ report=get(a,root+'/intelligence/executive-report')
+ assert report['generated_from']=='persisted tenant operational records'
+ assert report['kpis']['products']>=1
+ assert get(o,'/health/ready')['status'] in {'ready','degraded'}
