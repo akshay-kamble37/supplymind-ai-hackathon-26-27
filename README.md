@@ -67,6 +67,30 @@ The default agent routing is deterministic. For an already running compatible lo
 
 Register an account with an email reserved for your local test and a unique password of at least 12 characters. Create an organization, set its approved internal budget, then enter product catalog, warehouses, stock, suppliers, quotations, customers and customer orders. Add a transport provider for integrated planning. Invite a second account with Finance permissions, using a separate browser profile. Run Planning, request approval, approve with the second account, execute with the original authorized account and verify the resulting records. No sample data is automatically inserted; fixture APIs exist only for local automated testing.
 
+## Intelligence workspace and optional integrations
+
+The FastAPI intelligence workspace includes persisted demand/inventory analysis,
+multi-sheet Excel profiling, bounded worksheet joins and pivot summaries,
+formula-safe XLSX exports, PDF field extraction with opt-in local Tesseract OCR,
+invoice-to-purchase reconciliation, and tenant-scoped executive PDF reports.
+Formula cells are never evaluated by the backend; invoice/document suggestions
+require human review.
+
+Optional provider workflows include Resend operational email with signed
+delivery/bounce callbacks and suppression, Twilio SMS/WhatsApp with explicit
+consent and STOP cancellation, n8n signed completion callbacks, and an Exotel
+multilingual voice agent using Sarvam streaming speech recognition and speech
+generation. The voice agent is read-only, requires recipient and external
+processing consent, and does not record calls. Langfuse traces routing,
+specialist, reporting, tool and LLM execution metadata without prompts or
+transcripts. Provider credentials must be configured privately; no live
+provider account is assumed or required for local development.
+
+The Digital Twin and standalone scenario simulation are not promoted in the
+workspace navigation. Existing backend code is retained but is not a release
+feature. See [integration and data workspace guide](docs/INTEGRATIONS_AND_DATA_WORKSPACE.md)
+and [feature test plan](docs/FEATURE_TEST_PLAN.md).
+
 ## Test safely
 
 ```powershell
