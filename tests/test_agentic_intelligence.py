@@ -11,7 +11,7 @@ from app.inventory_intelligence import (
 
 def test_forecast_baselines_are_deterministic():
     result = forecast_demand([10, 12, 14, 16, 18, 20, 22], horizon=3, window=3)
-    assert result["selected"]["forecast"] == [20.0, 20.0, 20.0]
+    assert result["selected"]["forecast"] == [20.6667, 20.6667, 20.6667]
     assert result["selected"]["method"] == "weighted_moving_average"
 
 
