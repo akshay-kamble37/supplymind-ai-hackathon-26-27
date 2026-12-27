@@ -606,6 +606,14 @@ def make_agent_node(agent_key):
             "analysis": analysis,
         }
 
+        organization_id=state["snapshot"].get("organization_id")
+        if organization_id:
+            from .observability import trace_operation
+            trace_operation(
+                "langgraph-specialist-"+agent_key, organization_id, "langgraph_node",
+                {"agent":agent_key,"tool_count":len(agent_events)},
+                {"status":agent_status,"completed_tools":len(completed_events),"failed_tools":len(failed_events)},
+            )
         return {
             "events": state["events"] + agent_events,
 
