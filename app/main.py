@@ -886,14 +886,54 @@ def intelligence_exotel_call(data:ExotelCallRequest,ctx=Depends(org_context,scop
     guard(ctx,{'admin'})
     if not data.confirm_call or not data.recipient_consented:
         error(400,'Explicit call confirmation and recipient consent are required')
+    base=os.getenv('PUBLIC_BASE_URL','').rstrip('/')
+    if not base.startswith('https://'):error(503,'A public HTTPS base URL is required for Exotel callbacks')
+    callback_token=secrets.token_urlsafe(32)
+    callback_url=base+'/api/v1/integrations/exotel/status?token='+callback_token
     try:
-        result=exotel_outbound_call(data.from_number,data.to_number,approved=True)
+        result=exotel_outbound_call(data.from_number,data.to_number,approved=True,status_callback=callback_url)
     except (RuntimeError,ValueError) as exc:
         error(503 if isinstance(exc,RuntimeError) else 422,str(exc))
     response=result.get('response',{}) if isinstance(result,dict) else {}
     call_sid=response.get('Call',{}).get('Sid') or response.get('Sid')
-    audit(s,ctx,'intelligence.exotel_call_started',{'call_sid':call_sid,'recipient':'[redacted]','status_code':result.get('status_code')})
-    return {'status':'submitted','call_sid':call_sid,'status_code':result.get('status_code'),'recording_enabled':False}
+    if not call_sid:error(502,'Exotel accepted the request without returning a call reference')
+    token_hash=hashlib.sha256(callback_token.encode()).hexdigest()
+    audit(s,ctx,'intelligence.exotel_call_started',{'call_sid':str(call_sid)[:120],'recipient':'[redacted]','status_code':result.get('status_code'),'callback_token_hash':token_hash})
+    return {'status':'submitted','call_sid':call_sid,'status_code':result.get('status_code'),'status_callback_configured':True,'recording_enabled':False}
+
+
+@app.post('/api/v1/integrations/exotel/status')
+async def exotel_status_callback(request:Request,s=Depends(db,scope="function")):
+    token=request.query_params.get('token','')
+    if len(token)<32:error(401,'Invalid callback token')
+    raw=await request.body()
+    try:
+        if request.headers.get('content-type','').startswith('application/json'):
+            payload=json.loads(raw)
+        else:
+            form=urllib.parse.parse_qs(raw.decode('utf-8','strict'))
+            payload={k:v[-1] for k,v in form.items() if v}
+    except (ValueError,UnicodeError):error(422,'Invalid Exotel callback payload')
+    if not isinstance(payload,dict):error(422,'Invalid Exotel callback payload')
+    call_sid=str(payload.get('CallSid') or payload.get('call_sid') or '')[:120]
+    status=str(payload.get('Status') or payload.get('status') or '').lower()
+    if not call_sid or status not in {'queued','in-progress','completed','failed','busy','no-answer'}:error(422,'Invalid call status callback')
+    token_hash=hashlib.sha256(token.encode()).hexdigest()
+    candidates=s.scalars(select(Audit).where(Audit.action=='intelligence.exotel_call_started').order_by(Audit.at.desc()).limit(500)).all()
+    matched=next((x for x in candidates if x.detail.get('call_sid')==call_sid and secrets.compare_digest(str(x.detail.get('callback_token_hash','')),token_hash)),None)
+    if not matched:error(401,'Callback does not match a registered call')
+    prior=s.scalar(select(Audit).where(Audit.org_id==matched.org_id,Audit.action=='intelligence.exotel_call_status',Audit.detail['call_sid'].as_string()==call_sid,Audit.detail['status'].as_string()==status))
+    if prior:return {'received':True,'duplicate':True,'status':status}
+    safe={'call_sid':call_sid,'status':status,'event_type':str(payload.get('EventType') or '')[:40],'conversation_duration':int(payload.get('ConversationDuration') or 0) if str(payload.get('ConversationDuration') or '').isdigit() else None,'date_updated':str(payload.get('DateUpdated') or '')[:40]}
+    s.add(Audit(org_id=matched.org_id,actor_id=matched.actor_id,action='intelligence.exotel_call_status',detail=safe,at=now()))
+    return {'received':True,'duplicate':False,'status':status}
+
+
+@app.get(P+'/intelligence/exotel/calls')
+def intelligence_exotel_calls(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','auditor'})
+    entries=s.scalars(select(Audit).where(Audit.org_id==ctx[1].org_id,Audit.action.in_(['intelligence.exotel_call_started','intelligence.exotel_call_status'])).order_by(Audit.at.desc()).limit(100)).all()
+    return {'events':[{'action':x.action,'detail':{k:v for k,v in x.detail.items() if k!='callback_token_hash'},'created_at':x.at} for x in entries]}
 
 
 @app.post('/api/v1/integrations/n8n/callback')
