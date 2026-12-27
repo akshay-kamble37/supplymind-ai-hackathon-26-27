@@ -35,6 +35,14 @@ def integration_status() -> dict[str, dict[str, Any]]:
                         "ready": configured and enabled}
     voice_secrets=("EXOTEL_API_KEY","EXOTEL_API_TOKEN","EXOTEL_ACCOUNT_SID","EXOTEL_CALLER_ID","SARVAM_API_KEY","SARVAM_VOICE_SPEAKER","PUBLIC_BASE_URL")
     voice_configured=all(bool(os.getenv(secret)) for secret in voice_secrets) and os.getenv("PUBLIC_BASE_URL","").startswith("https://")
+    try:
+        from .local_model import enabled as model_enabled, chat_model, hosted_enabled, ai_provider
+        model_configured=model_enabled() and bool(chat_model())
+        if hosted_enabled() and ai_provider()=="gemini":model_configured=model_configured and bool(os.getenv("GEMINI_API_KEY"))
+        elif hosted_enabled():model_configured=model_configured and bool(os.getenv("HOSTED_LLM_API_KEY"))
+    except Exception:
+        model_configured=False
+    voice_configured=voice_configured and model_configured
     voice_enabled=os.getenv("ENABLE_EXOTEL","false").lower()=="true" and os.getenv("ENABLE_SARVAM","false").lower()=="true"
     result["voice_agent"]={"configured":voice_configured,"enabled":voice_enabled,"ready":voice_configured and voice_enabled}
     return result
