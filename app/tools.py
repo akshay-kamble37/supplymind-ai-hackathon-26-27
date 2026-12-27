@@ -65,7 +65,15 @@ REGISTRY={
 from .tool_contracts import OUTPUT_MODELS,validate_result
 def metadata(): return [{'name':k,'agent_group':v[0],'description':v[1],'read_only':True,'version':'0.2','input_schema':FILTER_MODELS.get(k,OrderArgs).model_json_schema(),'output_schema':OUTPUT_MODELS[k].model_json_schema(),'permissions':['authenticated_organization_member']} for k,v in REGISTRY.items()]
 def run_read_tool(name,snapshot):
- return validate_result(name,REGISTRY[name][2](snapshot))
+ from .observability import trace_operation
+ org_id=snapshot.get('organization_id','')
+ try:
+  result=validate_result(name,REGISTRY[name][2](snapshot))
+  if org_id:trace_operation('agent-tool-'+name,org_id,'tool',{'tool':name},{'status':'completed'})
+  return result
+ except Exception as exc:
+  if org_id:trace_operation('agent-tool-'+name,org_id,'tool',{'tool':name},{'status':'failed','error_type':type(exc).__name__})
+  raise
 
 def shipments(s): return {'shipments':s.get('shipments',[])}
 def carriers(s): return {'options':sorted([o for o in s.get('transport_providers',[]) if o['capacity']>=s['order']['quantity']],key=lambda o:(o['cost_paise'],o['lead_days']))}
