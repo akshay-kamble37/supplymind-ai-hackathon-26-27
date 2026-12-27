@@ -67,7 +67,7 @@ def browser_flow(browser,url,tag):
     fill_form(page,'Save changes',{'Warehouse name':'North logistics center'})
     expect(page.get_by_role('heading',name='North logistics center')).to_be_visible(timeout=20000)
     wait_ui(page)
-    tab(page,'Product catalog');wait_ui(page)
+    nav(page,'Products & partners');wait_ui(page);tab(page,'Product catalog');wait_ui(page)
     fill_form(page,'Add product' if tag=='render' else 'Create product',{'Name' if tag=='render' else 'Product name':'Test component','SKU':'LOCAL-001'})
     expect(page.get_by_role('cell',name='Test component',exact=True)).to_be_visible(timeout=20000)
     wait_ui(page)
