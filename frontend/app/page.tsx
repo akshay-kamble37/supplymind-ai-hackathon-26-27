@@ -168,13 +168,7 @@ const groups = [
     key: "analytics",
     label: "Analytics",
     icon: "◫",
-    pages: [
-      "reports",
-      "twin",
-      "simulations",
-      "simulation_records",
-      "twin_snapshots",
-    ],
+    pages: ["reports"],
   },
   {
     key: "settings",
@@ -210,7 +204,6 @@ const workflowSteps = [
   ["plans", "Review & execute proposal"],
   ["notifications", "Review notifications"],
   ["workflow_jobs", "Run queued workflows"],
-  ["twin", "Simulate scenario"],
   ["reports", "Review reports"],
   ["audit", "Review audit history"],
 ];
