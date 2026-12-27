@@ -230,3 +230,11 @@ and 8 kHz linear16 audio framing, and Sarvam's realtime Saaras and Bulbul
 streaming message contracts. See [Exotel WebSocket protocol](https://developer.exotel.com/docs/agentstream/websocket-protocol),
 [Sarvam realtime STT](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming)
 and [Sarvam streaming TTS](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/streaming-api/web-socket).
+
+
+Formula-enabled XLSX export now supports a strict server-side whitelist of
+SUM, AVERAGE, MIN, MAX, COUNT, COUNTA and ROUND formulas. References and
+formula target cells must stay within the bounded exported data range, and
+text cells retain formula-injection protection. Formulas are written as
+formulas and recalculated by Excel-compatible software when opened; SupplyMind
+does not execute or evaluate formulas on the server.
