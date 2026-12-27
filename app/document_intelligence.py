@@ -7,7 +7,7 @@ MAX_PDF_BYTES=10*1024*1024
 MAX_PAGES=100
 MAX_TEXT_CHARS=500_000
 
-def extract_document(data: bytes, filename: str) -> dict:
+def extract_document(data: bytes, filename: str, allow_local_ocr: bool = False) -> dict:
     if not data or len(data)>MAX_PDF_BYTES:
         raise ValueError("PDF must be between 1 byte and 10 MiB")
     if not filename.lower().endswith(".pdf") or not data.startswith(b"%PDF-"):
@@ -22,6 +22,38 @@ def extract_document(data: bytes, filename: str) -> dict:
         for page in reader.pages:
             pages.append(page.extract_text() or "")
         text="\n".join(pages)[:MAX_TEXT_CHARS]
+        ocr_images_processed=0
+        if not text.strip() and allow_local_ocr:
+            import os
+            if os.getenv("ENABLE_LOCAL_OCR","false").lower()!="true":
+                raise ValueError("Local OCR requires ENABLE_LOCAL_OCR=true")
+            try:
+                from PIL import Image
+                import pytesseract
+                import io as image_io
+                command=os.getenv("TESSERACT_CMD","").strip()
+                if command:
+                    pytesseract.pytesseract.tesseract_cmd=command
+                extracted=[]
+                for page in reader.pages:
+                    for image_file in page.images:
+                        if sum(len(x) for x in extracted)>=MAX_TEXT_CHARS:
+                            break
+                        try:
+                            with Image.open(image_io.BytesIO(image_file.data)) as image:
+                                image=image.convert("RGB")
+                                image.thumbnail((2400,2400))
+                                extracted.append(pytesseract.image_to_string(image,timeout=15))
+                                ocr_images_processed+=1
+                        except Exception:
+                            continue
+                text="\n".join(extracted)[:MAX_TEXT_CHARS]
+            except ImportError:
+                raise ValueError("Install Pillow and pytesseract to enable local OCR") from None
+            except Exception as exc:
+                if type(exc).__name__=="TesseractNotFoundError":
+                    raise ValueError("Tesseract OCR binary is not installed or configured") from None
+                raise ValueError("Local OCR could not process this document") from None
     except ValueError:
         raise
     except Exception:
@@ -37,4 +69,4 @@ def extract_document(data: bytes, filename: str) -> dict:
         found=re.findall(pattern,text)
         fields[key]=found[0].strip() if found else None
     kind="invoice" if re.search(r"(?i)invoice|tax invoice",text) else "purchase_order" if re.search(r"(?i)purchase order|\bPO\b",text) else "quotation" if re.search(r"(?i)quotation|quote",text) else "unknown"
-    return {"filename":filename[:180],"document_type":kind,"pages":len(pages),"character_count":len(text),"content_sha256":hashlib.sha256(data).hexdigest(),"extracted_fields":fields,"text_preview":text[:1200],"limitations":["Text-layer extraction only; scanned images need OCR","Extracted fields are suggestions and require human verification","No financial or purchasing action is performed"]}
+    return {"filename":filename[:180],"document_type":kind,"pages":len(pages),"character_count":len(text),"ocr_images_processed":ocr_images_processed,"content_sha256":hashlib.sha256(data).hexdigest(),"extracted_fields":fields,"text_preview":text[:1200],"limitations":["Scanned-document OCR is optional, local-only and requires Tesseract; extracted values need human verification","Extracted fields are suggestions and require human verification","No financial or purchasing action is performed"]}
