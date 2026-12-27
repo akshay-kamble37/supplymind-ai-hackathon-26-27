@@ -101,7 +101,7 @@ The browser suite starts its own servers and uses disposable data. Rebuild the f
 
 [Architecture](docs/ARCHITECTURE.md) · [Original requirements](docs/original-requirements.md) · [Tool audit](docs/TOOL_AUDIT.md) · [Implementation progress](docs/PROGRESS.md) · [Local review checklist](docs/LOCAL_REVIEW.md)
 
-The implementation includes governed purchase/receipt/cancellation workflows, single-order integrated procurement and transport optimization, digital twin snapshots, scoped tools and worker checkpointing. Full multilingual coverage, live model and embedding runtime, multi-order transport execution, verified email delivery, continuous worker operation and production security clearance are not established. CI success does not certify every workflow or production readiness.
+The implementation includes governed purchase/receipt/cancellation workflows, single-order integrated procurement and transport optimization, scoped tools and worker checkpointing. Full multilingual coverage, live model and embedding runtime, multi-order transport execution, verified email delivery, continuous worker operation and production security clearance are not established. CI success does not certify every workflow or production readiness.
 
 ## Operating and recovery guides
 
@@ -114,4 +114,8 @@ The hosted model and email adapters have been added to source. Credentials, prov
 
 ## Intelligence workspace
 
-The authenticated application includes a tenant-scoped intelligence workspace at `/static/intelligence.html`. It provides demand forecast baselines and backtesting, inventory policy calculations, CSV/XLSX profiling with cleaned CSV export, supplier scorecards, ABC/XYZ segmentation, multilingual translation and speech generation, provider configuration visibility, and audit history. See [the integration and data workspace guide](docs/INTEGRATIONS_AND_DATA_WORKSPACE.md) for API paths, provider setup and remaining release gates.
+The authenticated application includes a tenant-scoped intelligence workspace at `/static/intelligence.html`. It provides persisted SKU/warehouse sales imports, forecast baselines and backtesting, inventory policies, CSV/XLSX profiling and cleaned CSV export, supplier scorecards, ABC/XYZ segmentation, bounded PDF field extraction, executive operations reporting, consent-gated SMS/WhatsApp queueing, multilingual translation and speech generation, provider configuration visibility, and audit history. See [the integration and data workspace guide](docs/INTEGRATIONS_AND_DATA_WORKSPACE.md) for API paths, provider setup and remaining release gates.
+
+
+- [Integration and data workspace guide](docs/INTEGRATIONS_AND_DATA_WORKSPACE.md)
+- [End-to-end feature test plan](docs/FEATURE_TEST_PLAN.md)
