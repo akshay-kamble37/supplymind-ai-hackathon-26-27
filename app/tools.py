@@ -198,3 +198,34 @@ def route_options(s):
     if matrices:return {'status':'CALCULATED','routes':[{'matrix_id':x['id'],'name':x['name'],**solve_route(x['matrix'])} for x in matrices]}
     return {'status':'CONFIGURATION_REQUIRED','reason':'Record a travel-time matrix for route optimization','single_leg_candidate':integrated(s)}
 REGISTRY['optimize_delivery_route']=('Logistics','Evaluate configured single-leg transport options under capacity, budget and deadline',route_options)
+
+
+# Persisted SKU intelligence tools. They consume tenant-scoped snapshots only.
+def forecast_from_snapshot(s):
+    from .demand_forecasting import forecast_demand, rolling_backtest
+    history=s.get("sales_history",[])
+    if len(history)<3:
+        return {"status":"INSUFFICIENT_HISTORY","observations":len(history),"required_observations":3}
+    values=[row["units"] for row in history[-5000:]]
+    result=forecast_demand(values,horizon=7,window=min(7,len(values)))
+    backtest=rolling_backtest(values,minimum_train_size=min(3,len(values)-1),window=min(7,len(values))) if len(values)>=4 else None
+    return {"status":"CALCULATED","sku":s["product"]["sku"],"observations":len(values),"forecast":result,"backtest":backtest,"source":"persisted tenant sales observations","period_semantics":"one observation per recorded calendar day; missing days must be imported as zero"}
+
+def inventory_policy_from_snapshot(s):
+    from .inventory_intelligence import safety_stock,reorder_point,days_of_inventory,stockout_risk
+    history=s.get("sales_history",[])
+    stock=sum(x["quantity"]-x["reserved"] for x in s.get("stock",[]))
+    if not history:
+        return {"status":"INSUFFICIENT_HISTORY","on_hand_units":stock,"reason":"No persisted sales observations"}
+    values=[x["units"] for x in history[-90:]]
+    average=sum(values)/len(values)
+    variance=sum((x-average)**2 for x in values)/len(values)
+    lead=max([x.get("lead_days",0) for x in s.get("offers",[]) if x.get("active")],default=0)
+    safety=safety_stock(variance**0.5,lead,1.65)
+    reorder=reorder_point(average,lead,safety["safety_stock_units"])
+    return {"status":"CALCULATED","sku":s["product"]["sku"],"on_hand_units":stock,"average_daily_demand":round(average,4),"demand_stddev":round(variance**0.5,4),"lead_time_days":lead,"safety_stock":safety,"reorder_policy":reorder,"inventory_cover":days_of_inventory(stock,average),"stockout_risk":stockout_risk(stock,average,lead),"source":"persisted tenant sales observations and current stock/supplier offers"}
+
+REGISTRY.update({
+    "forecast_sku_demand":("Inventory","Forecast demand for the order SKU from persisted tenant sales observations",forecast_from_snapshot),
+    "calculate_inventory_policy":("Inventory","Calculate safety stock and reorder policy from persisted sales, stock and supplier lead times",inventory_policy_from_snapshot),
+})
