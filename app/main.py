@@ -79,7 +79,7 @@ def ui_version():
 def error(code,msg): raise HTTPException(code,msg)
 @app.middleware('http')
 async def security(request,call_next):
- if request.url.path.startswith('/api/') and request.method not in {'GET','HEAD','OPTIONS'} and request.headers.get('x-supplymind-request')!='1':
+ if request.url.path.startswith('/api/') and not request.url.path.startswith('/api/v1/integrations/') and request.method not in {'GET','HEAD','OPTIONS'} and request.headers.get('x-supplymind-request')!='1':
   return JSONResponse({'detail':'Missing request protection header'},403)
  if request.method=='POST' and request.url.path in LIMITS:
   try:
