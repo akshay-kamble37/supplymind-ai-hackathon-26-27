@@ -26,7 +26,7 @@ All external credentials must be configured privately in the deployment secret s
 
 ## Model provider
 
-Gemini inference remains controlled by the existing hosted-inference consent flags. Configure `AI_PROVIDER=gemini`, `ENABLE_HOSTED_AI=true`, `ALLOW_HOSTED_AI_DATA=true`, `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.5-flash-lite` only after confirming the model is enabled for the project and the owner explicitly permits sending workspace data to Google. The adapter uses the Google Gen AI SDK; add/install its dependency as part of deployment configuration before enabling it.
+Gemini inference remains controlled by the existing hosted-inference consent flags. Configure `AI_PROVIDER=gemini`, `ENABLE_HOSTED_AI=true`, `ALLOW_HOSTED_AI_DATA=true`, `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.5-flash-lite` only after confirming the model is enabled for the project and the owner explicitly permits sending workspace data to Google. The Google Gen AI SDK is included in requirements; redeploy dependencies before enabling hosted Gemini.
 
 ## Remaining release gates
 
