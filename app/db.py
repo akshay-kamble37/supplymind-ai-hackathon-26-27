@@ -386,7 +386,7 @@ class IntegrationOutbox(ID,OrgID,Base):
     provider_reference:Mapped[str|None]=mapped_column(String(120),nullable=True)
     created_at:Mapped[int]=mapped_column(default=now)
     delivered_at:Mapped[int|None]=mapped_column(nullable=True)
-    __table_args__=(UniqueConstraint('org_id','idempotency_key',name='uq_outbox_org_idempotency'),CheckConstraint('attempts >= 0'),CheckConstraint("status IN ('PENDING','DELIVERED','FAILED','CANCELLED')"))
+    __table_args__=(UniqueConstraint('org_id','idempotency_key',name='uq_outbox_org_idempotency'),CheckConstraint('attempts >= 0'),CheckConstraint("status IN ('PENDING','SENT','DELIVERED','FAILED','CANCELLED')"))
 
 class CommunicationConsent(ID,OrgID,Base):
     __tablename__='communication_consents'
