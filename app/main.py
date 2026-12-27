@@ -928,6 +928,20 @@ def intelligence_executive_report(ctx=Depends(org_context,scope="function"),s=De
     return result
 
 
+
+@app.get(P+'/intelligence/executive-report.pdf')
+def intelligence_executive_report_pdf(ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','finance','auditor'})
+    from .executive_reporting import build_executive_report, render_executive_report_pdf
+    report=build_executive_report(s,ctx[1].org_id)
+    try:content=render_executive_report_pdf(report)
+    except Exception as exc:
+        log.warning("executive_pdf_render_failed error_type=%s",type(exc).__name__)
+        error(503,'Executive PDF export is temporarily unavailable')
+    audit(s,ctx,'intelligence.executive_report_pdf_exported',{'kpis':report['kpis']})
+    return Response(content=content,media_type='application/pdf',headers={'Content-Disposition':'attachment; filename="supplymind-executive-brief.pdf"','Cache-Control':'no-store'})
+
+
 @app.post(P+'/communications/consent')
 def communication_consent(data:CommunicationConsentRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
     guard(ctx,{'admin','manager'})
