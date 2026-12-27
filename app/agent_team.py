@@ -47,6 +47,8 @@ AGENT_CONFIG = {
             "get_inventory",
             "check_stock_availability",
             "detect_stock_shortage",
+            "forecast_sku_demand",
+            "calculate_inventory_policy",
         ],
     },
 
