@@ -41,8 +41,25 @@ def upgrade():
         sa.UniqueConstraint("org_id", "idempotency_key", name="uq_outbox_org_idempotency"),
     )
     op.create_index("ix_outbox_dispatch", "integration_outbox", ["status", "next_attempt_at", "created_at"])
+    op.create_table(
+        "communication_consents",
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("org_id", sa.String(36), sa.ForeignKey("organizations.id"), nullable=False),
+        sa.Column("channel", sa.String(20), nullable=False),
+        sa.Column("recipient_hash", sa.String(64), nullable=False),
+        sa.Column("opted_in", sa.Boolean(), nullable=False),
+        sa.Column("consent_source", sa.String(80), nullable=False),
+        sa.Column("updated_by", sa.String(36), sa.ForeignKey("users.id"), nullable=False),
+        sa.Column("updated_at", sa.Integer(), nullable=False),
+        sa.CheckConstraint("channel IN ('sms','whatsapp')"),
+        sa.UniqueConstraint("org_id", "channel", "recipient_hash", name="uq_communication_consent"),
+    )
+    op.create_index("ix_communication_consent_lookup", "communication_consents", ["org_id", "channel", "recipient_hash"])
+
 
 def downgrade():
+    op.drop_index("ix_communication_consent_lookup", table_name="communication_consents")
+    op.drop_table("communication_consents")
     op.drop_index("ix_outbox_dispatch", table_name="integration_outbox")
     op.drop_table("integration_outbox")
     op.drop_index("ix_sales_observations_org_product_period", table_name="sales_observations")
