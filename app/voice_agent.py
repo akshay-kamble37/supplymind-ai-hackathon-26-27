@@ -99,6 +99,13 @@ async def run_exotel_voice_agent(websocket, organization_id: str) -> None:
     from starlette.websockets import WebSocketDisconnect
     key=os.getenv("SARVAM_API_KEY","")
     speaker=os.getenv("SARVAM_VOICE_SPEAKER","").strip()
+    try:
+        speaker_map=json.loads(os.getenv("SARVAM_VOICE_SPEAKERS_JSON","{}"))
+        if not isinstance(speaker_map,dict):speaker_map={}
+    except ValueError:
+        speaker_map={}
+    def speaker_for(language_code: str) -> str:
+        return str(speaker_map.get(language_code) or speaker).strip()
     if not key or not speaker or os.getenv("ENABLE_SARVAM","false").lower()!="true":
         await websocket.close(code=1011,reason="Voice agent provider is not configured")
         return
@@ -141,7 +148,7 @@ async def run_exotel_voice_agent(websocket, organization_id: str) -> None:
                         if speak_task and not speak_task.done():
                             speak_task.cancel()
                         speak_task=asyncio.create_task(_speak(websocket,stream_sid,reply,
-                                                               reply_language,speaker,send_lock))
+                                                               reply_language,speaker_for(reply_language),send_lock))
                     elif kind=="error" and event.get("is_fatal"):
                         raise RuntimeError("Sarvam speech recognition session failed")
 
@@ -157,7 +164,7 @@ async def run_exotel_voice_agent(websocket, organization_id: str) -> None:
                         if not stream_sid:raise RuntimeError("Exotel stream did not provide a stream ID")
                         greeting="Hello. Welcome to SupplyMind AI. How can I help with your supply-chain operations?"
                         greet_language="en-IN" if language=="auto" else language
-                        speak_task=asyncio.create_task(_speak(websocket,stream_sid,greeting,greet_language,speaker,send_lock))
+                        speak_task=asyncio.create_task(_speak(websocket,stream_sid,greeting,greet_language,speaker_for(greet_language),send_lock))
                     elif kind=="media":
                         payload=event.get("media",{}).get("payload")
                         if isinstance(payload,str) and len(payload)<=8192:
