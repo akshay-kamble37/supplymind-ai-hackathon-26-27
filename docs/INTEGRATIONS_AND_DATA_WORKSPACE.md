@@ -152,3 +152,9 @@ are configured. Provider acceptance is recorded as SENT, not DELIVERED;
 delivery/bounce webhook ingestion and suppression-list synchronization remain
 release gates. Do not enable live email until the sender domain and webhook
 configuration have been verified.
+
+
+Executive reporting now also has a tenant-scoped PDF export endpoint. The PDF
+contains the same operational KPI snapshot, aggregate shortage attention list
+and explicit calculation limitations as the JSON report. It is an operational
+brief, not a statutory financial statement.
