@@ -211,7 +211,8 @@ navigation; existing backend modules have not been deleted.
 ## Exotel multilingual voice agent
 
 A separate consent-gated voice-agent route now uses Exotel's bidirectional
-Connect Voice AI stream. The backend authenticates each WebSocket with a
+Connect Voice AI stream. It requires separate recipient call consent, explicit
+approval to place the call, and explicit consent for Sarvam to process audio. The backend authenticates each WebSocket with a
 per-call random token, forwards in-memory 8 kHz PCM frames to Sarvam Saaras v4
 realtime STT, passes final transcripts to the configured SupplyMind model,
 and streams Bulbul v4 Flash linear16 audio back to Exotel. It supports
