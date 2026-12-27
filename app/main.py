@@ -609,6 +609,7 @@ def intelligence_forecast(data:ForecastRequest,ctx=Depends(org_context,scope="fu
 
 @app.post(P+'/intelligence/inventory-policy')
 def intelligence_inventory_policy(data:InventoryPolicyRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
     try:
         safety=calculate_safety_stock(data.daily_demand_stddev,data.lead_time_days,data.service_factor)
         reorder=calculate_reorder_point(data.average_daily_demand,data.lead_time_days,safety['safety_stock_units'])
@@ -626,6 +627,7 @@ def intelligence_inventory_policy(data:InventoryPolicyRequest,ctx=Depends(org_co
 
 @app.post(P+'/intelligence/spreadsheet/profile')
 def intelligence_spreadsheet_profile(data:SpreadsheetProfileRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    oid=ctx[1].org_id
     try:
         profile=profile_table(data.records)
         result={'profile':profile,'suggested_columns':suggest_supply_chain_columns(data.records),'cleaning_preview':clean_records(data.records)}
