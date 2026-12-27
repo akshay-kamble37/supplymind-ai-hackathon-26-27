@@ -1,0 +1,59 @@
+import pytest
+
+from app.tools import REGISTRY, forecast_from_snapshot, inventory_policy_from_snapshot
+from app.spreadsheet_intelligence import profile_table
+from app.document_intelligence import extract_document
+from app.outbox import dispatch_due
+from app.agent_team import AGENT_CONFIG
+
+
+def sample_snapshot():
+    return {
+        "product": {"sku": "SKU-1"},
+        "sales_history": [{"period": 20260101+i, "units": 10+i} for i in range(8)],
+        "stock": [{"quantity": 70, "reserved": 10}],
+        "offers": [{"active": True, "lead_days": 5}],
+    }
+
+
+def test_forecast_tool_uses_persisted_snapshot_history():
+    result = forecast_from_snapshot(sample_snapshot())
+    assert result["status"] == "CALCULATED"
+    assert result["source"] == "persisted tenant sales observations"
+    assert len(result["forecast"]["selected"]["forecast"]) == 7
+
+
+def test_inventory_tool_uses_stock_sales_and_supplier_lead_time():
+    result = inventory_policy_from_snapshot(sample_snapshot())
+    assert result["status"] == "CALCULATED"
+    assert result["on_hand_units"] == 60
+    assert result["lead_time_days"] == 5
+    assert result["reorder_policy"]["reorder_point_units"] > 0
+
+
+def test_inventory_specialist_has_forecast_and_policy_tools():
+    assert "forecast_sku_demand" in AGENT_CONFIG["inventory"]["tools"]
+    assert "calculate_inventory_policy" in AGENT_CONFIG["inventory"]["tools"]
+    assert REGISTRY["forecast_sku_demand"][0] == "Inventory"
+
+
+def test_spreadsheet_profile_includes_descriptive_statistics():
+    result = profile_table([{"qty": "2"}, {"qty": "4"}, {"qty": "6"}])
+    qty = result["columns"][0]
+    assert qty["numeric_mean"] == 4
+    assert qty["numeric_median"] == 4
+    assert qty["numeric_min"] == 2
+    assert qty["numeric_max"] == 6
+
+
+def test_document_intelligence_rejects_non_pdf_without_parsing():
+    with pytest.raises(ValueError):
+        extract_document(b"not a pdf", "invoice.pdf")
+
+
+def test_outbox_dispatch_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("ENABLE_N8N_WEBHOOKS", raising=False)
+    class NeverQueried:
+        def scalars(self, *args, **kwargs):
+            raise AssertionError("disabled dispatch must not query or send")
+    assert dispatch_due(NeverQueried()) == 0
