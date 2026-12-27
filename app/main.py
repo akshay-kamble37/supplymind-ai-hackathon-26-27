@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError,InvalidHashError
-from fastapi import FastAPI, Depends, HTTPException, Request, Response, Query
+from fastapi import FastAPI, Depends, HTTPException, Request, Response, Query, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
@@ -878,6 +878,11 @@ class SpeechRequest(Schema):
     speaker:str=Field(min_length=1,max_length=80)
     allow_external_processing:bool=False
 
+class ExotelVoiceCallRequest(Schema):
+    to_number:str=Field(min_length=9,max_length=16)
+    recipient_consented:bool=False
+    confirm_call:bool=False
+
 class ExotelCallRequest(Schema):
     from_number:str=Field(min_length=9,max_length=16)
     to_number:str=Field(min_length=9,max_length=16)
@@ -929,6 +934,51 @@ def intelligence_exotel_call(data:ExotelCallRequest,ctx=Depends(org_context,scop
     token_hash=hashlib.sha256(callback_token.encode()).hexdigest()
     audit(s,ctx,'intelligence.exotel_call_started',{'call_sid':str(call_sid)[:120],'recipient':'[redacted]','status_code':result.get('status_code'),'callback_token_hash':token_hash})
     return {'status':'submitted','call_sid':call_sid,'status_code':result.get('status_code'),'status_callback_configured':True,'recording_enabled':False}
+
+
+@app.post(P+'/intelligence/exotel/voice-agent')
+def intelligence_exotel_voice_agent(data:ExotelVoiceCallRequest,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin'})
+    if not data.confirm_call or not data.recipient_consented:
+        error(400,'Explicit call confirmation and recipient consent are required')
+    if os.getenv('ENABLE_SARVAM','false').lower()!='true' or not os.getenv('SARVAM_API_KEY') or not os.getenv('SARVAM_VOICE_SPEAKER'):
+        error(503,'Enable Sarvam and configure SARVAM_VOICE_SPEAKER before starting the voice agent')
+    base=os.getenv('PUBLIC_BASE_URL','').rstrip('/')
+    if not base.startswith('https://'):error(503,'A public HTTPS base URL is required for Exotel voice agent')
+    stream_token=secrets.token_urlsafe(32)
+    callback_token=secrets.token_urlsafe(32)
+    stream_url=base.replace('https://','wss://',1)+'/api/v1/integrations/exotel/voice-stream?token='+stream_token
+    callback_url=base+'/api/v1/integrations/exotel/status?token='+callback_token
+    detail={'call_sid':None,'recipient':'[redacted]','stream_token_hash':hashlib.sha256(stream_token.encode()).hexdigest(),'callback_token_hash':hashlib.sha256(callback_token.encode()).hexdigest(),'voice_agent':True}
+    call_audit=Audit(org_id=ctx[1].org_id,actor_id=ctx[0].id,action='intelligence.exotel_call_started',detail=detail,at=now())
+    s.add(call_audit);s.flush()
+    from .provider_integrations import exotel_voice_agent_call
+    try:
+        result=exotel_voice_agent_call(data.to_number,stream_url,status_callback=callback_url,approved=True)
+    except (RuntimeError,ValueError) as exc:
+        s.delete(call_audit)
+        error(503 if isinstance(exc,RuntimeError) else 422,str(exc))
+    response=result.get('response',{}) if isinstance(result,dict) else {}
+    call_sid=response.get('Call',{}).get('Sid') or response.get('Sid')
+    if not call_sid:
+        s.delete(call_audit);error(502,'Exotel did not return a call reference')
+    call_audit.detail={**detail,'call_sid':str(call_sid)[:120],'status_code':result.get('status_code')}
+    audit(s,ctx,'intelligence.exotel_voice_agent_started',{'call_sid':str(call_sid)[:120],'recipient':'[redacted]','language_mode':os.getenv('SARVAM_VOICE_LANGUAGE','auto')})
+    return {'status':'submitted','call_sid':call_sid,'voice_agent':'Sarvam Saaras v4 + Bulbul v4 Flash','recording_enabled':False,'status_callback_configured':True}
+
+
+@app.websocket('/api/v1/integrations/exotel/voice-stream')
+async def exotel_voice_stream(websocket:WebSocket,s=Depends(db,scope="function")):
+    token=websocket.query_params.get('token','')
+    if len(token)<32:
+        await websocket.close(code=1008,reason='Invalid stream token');return
+    token_hash=hashlib.sha256(token.encode()).hexdigest()
+    candidates=s.scalars(select(Audit).where(Audit.action=='intelligence.exotel_call_started').order_by(Audit.at.desc()).limit(500)).all()
+    matched=next((x for x in candidates if secrets.compare_digest(str(x.detail.get('stream_token_hash','')),token_hash)),None)
+    if not matched:
+        await websocket.close(code=1008,reason='Unknown voice session');return
+    from .voice_agent import run_exotel_voice_agent
+    await run_exotel_voice_agent(websocket,matched.org_id)
 
 
 @app.post('/api/v1/integrations/resend/webhook')
