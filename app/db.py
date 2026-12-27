@@ -387,3 +387,13 @@ class IntegrationOutbox(ID,OrgID,Base):
     created_at:Mapped[int]=mapped_column(default=now)
     delivered_at:Mapped[int|None]=mapped_column(nullable=True)
     __table_args__=(UniqueConstraint('org_id','idempotency_key',name='uq_outbox_org_idempotency'),CheckConstraint('attempts >= 0'),CheckConstraint("status IN ('PENDING','DELIVERED','FAILED','CANCELLED'")))
+
+class CommunicationConsent(ID,OrgID,Base):
+    __tablename__='communication_consents'
+    channel:Mapped[str]=mapped_column(String(20))
+    recipient_hash:Mapped[str]=mapped_column(String(64))
+    opted_in:Mapped[bool]
+    consent_source:Mapped[str]=mapped_column(String(80))
+    updated_by:Mapped[str]=mapped_column(ForeignKey('users.id'))
+    updated_at:Mapped[int]=mapped_column(default=now)
+    __table_args__=(UniqueConstraint('org_id','channel','recipient_hash',name='uq_communication_consent'),CheckConstraint("channel IN ('sms','whatsapp')"))
