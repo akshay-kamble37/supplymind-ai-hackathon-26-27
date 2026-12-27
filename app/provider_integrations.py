@@ -97,3 +97,74 @@ def trigger_n8n_webhook(event: dict, approved: bool = False) -> dict:
 def verify_n8n_signature(raw_body: bytes, signature: str, secret: str) -> bool:
     expected = "sha256=" + hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature or "")
+
+
+def sarvam_translate(text: str, source_language: str, target_language: str,
+                    approved: bool = False) -> dict:
+    """Translate user-approved text through Sarvam Mayura v1."""
+    if not approved or os.getenv("ENABLE_SARVAM", "false").lower() != "true":
+        raise RuntimeError("Translation requires explicit approval and ENABLE_SARVAM")
+    key = os.getenv("SARVAM_API_KEY", "")
+    if not key:
+        raise RuntimeError("SARVAM_API_KEY is not configured")
+    if not text or len(text) > 10_000:
+        raise ValueError("Text must contain 1 to 10000 characters")
+    payload = {"input": text, "source_language_code": source_language,
+               "target_language_code": target_language, "model": "mayura:v1"}
+    return _post("https://api.sarvam.ai/translate", payload,
+                 {"api-subscription-key": key})
+
+
+def sarvam_text_to_speech(text: str, language_code: str, speaker: str,
+                          approved: bool = False) -> dict:
+    """Return base64 WAV audio from the supported Bulbul v4 Flash model."""
+    if not approved or os.getenv("ENABLE_SARVAM", "false").lower() != "true":
+        raise RuntimeError("Speech generation requires explicit approval and ENABLE_SARVAM")
+    key = os.getenv("SARVAM_API_KEY", "")
+    if not key:
+        raise RuntimeError("SARVAM_API_KEY is not configured")
+    if not text or len(text) > 2500 or not speaker or len(speaker) > 80:
+        raise ValueError("Text must be 1..2500 characters and speaker is required")
+    languages = {"en-IN", "hi-IN", "bn-IN", "ta-IN", "te-IN", "kn-IN",
+                 "ml-IN", "mr-IN", "gu-IN", "pa-IN", "od-IN"}
+    if language_code not in languages:
+        raise ValueError("Unsupported Sarvam language code")
+    payload = {"text": text, "language_code": language_code,
+               "model": "bulbul:v4-flash", "speaker": speaker,
+               "output_audio_codec": "wav"}
+    return _post("https://api.sarvam.ai/text-to-speech", payload,
+                 {"api-subscription-key": key})
+
+
+def exotel_outbound_call(from_number: str, to_number: str,
+                         approved: bool = False) -> dict:
+    """Place an explicitly approved call using the account's configured ExoPhone."""
+    if not approved or os.getenv("ENABLE_EXOTEL", "false").lower() != "true":
+        raise RuntimeError("Calling requires explicit approval and ENABLE_EXOTEL")
+    sid = os.getenv("EXOTEL_ACCOUNT_SID", "")
+    key = os.getenv("EXOTEL_API_KEY", "")
+    token = os.getenv("EXOTEL_API_TOKEN", "")
+    caller_id = os.getenv("EXOTEL_CALLER_ID", "")
+    host = os.getenv("EXOTEL_API_HOST", "api.in.exotel.com")
+    if host not in {"api.in.exotel.com", "api.exotel.com"}:
+        raise ValueError("Unsupported Exotel API host")
+    if not all((sid, key, token, caller_id)):
+        raise RuntimeError("Exotel SID, API key, API token and caller ID are required")
+    import re
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", from_number or "") or not re.fullmatch(r"\+[1-9][0-9]{7,14}", to_number or ""):
+        raise ValueError("Phone numbers must use E.164 format")
+    form = urllib.parse.urlencode({"From": from_number, "To": to_number,
+                                   "CallerId": caller_id, "CallType": "trans"}).encode()
+    auth = base64.b64encode((key + ":" + token).encode()).decode()
+    request = urllib.request.Request(
+        f"https://{host}/v1/Accounts/{sid}/Calls/connect.json",
+        data=form, headers={"Authorization": "Basic " + auth,
+        "Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return {"status_code": response.status,
+                    "response": json.loads(response.read(256_000))}
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Exotel request failed with HTTP {exc.code}") from None
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        raise RuntimeError("Exotel is temporarily unavailable") from None
