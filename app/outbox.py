@@ -6,11 +6,16 @@ from .db import IntegrationOutbox, now
 from .provider_integrations import trigger_n8n_webhook
 
 def dispatch_due(session, limit: int = 10) -> int:
-    if os.getenv("ENABLE_N8N_WEBHOOKS", "false").lower() != "true":
+    enabled=[]
+    if os.getenv("ENABLE_N8N_WEBHOOKS", "false").lower() == "true":
+        enabled.append("n8n")
+    if os.getenv("ENABLE_TWILIO_MESSAGING", "false").lower() == "true":
+        enabled.append("twilio")
+    if not enabled:
         return 0
     rows=session.scalars(
         select(IntegrationOutbox).where(
-            IntegrationOutbox.destination.in_(("n8n","twilio")),
+            IntegrationOutbox.destination.in_(tuple(enabled)),
             IntegrationOutbox.status=="PENDING",
             IntegrationOutbox.next_attempt_at<=now(),
         ).order_by(IntegrationOutbox.created_at,IntegrationOutbox.id).limit(max(1,min(limit,50)))
