@@ -147,7 +147,7 @@ def sarvam_text_to_speech(text: str, language_code: str, speaker: str,
 
 
 def exotel_outbound_call(from_number: str, to_number: str,
-                         approved: bool = False) -> dict:
+                         approved: bool = False, status_callback: str | None = None) -> dict:
     """Place an explicitly approved call using the account's configured ExoPhone."""
     if not approved or os.getenv("ENABLE_EXOTEL", "false").lower() != "true":
         raise RuntimeError("Calling requires explicit approval and ENABLE_EXOTEL")
@@ -163,8 +163,12 @@ def exotel_outbound_call(from_number: str, to_number: str,
     import re
     if not re.fullmatch(r"\+[1-9][0-9]{7,14}", from_number or "") or not re.fullmatch(r"\+[1-9][0-9]{7,14}", to_number or ""):
         raise ValueError("Phone numbers must use E.164 format")
-    form = urllib.parse.urlencode({"From": from_number, "To": to_number,
-                                   "CallerId": caller_id, "CallType": "trans"}).encode()
+    form_fields=[("From",from_number),("To",to_number),("CallerId",caller_id),("CallType","trans")]
+    if status_callback:
+        if not status_callback.startswith("https://") or len(status_callback)>1000:
+            raise ValueError("Exotel status callback must be a valid HTTPS URL")
+        form_fields.extend([("StatusCallback",status_callback),("StatusCallbackEvents[]","answered"),("StatusCallbackEvents[]","terminal"),("StatusCallbackContentType","application/json")])
+    form = urllib.parse.urlencode(form_fields).encode()
     auth = base64.b64encode((key + ":" + token).encode()).decode()
     request = urllib.request.Request(
         f"https://{host}/v1/Accounts/{sid}/Calls/connect.json",
