@@ -221,6 +221,13 @@ def read_xlsx_all(data: bytes) -> dict[str, list[dict[str, Any]]]:
     if len(data) > MAX_BYTES:
         raise ValueError("Upload exceeds the 8 MiB limit")
     try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if sum(item.file_size for item in archive.infolist()) > 32 * 1024 * 1024:
+                raise ValueError("Expanded workbook exceeds the 32 MiB safety limit")
+            if any(name.lower().endswith("vbaproject.bin") for name in archive.namelist()):
+                raise ValueError("Macro-enabled workbooks are not supported")
+            if "xl/workbook.xml" not in archive.namelist():
+                raise ValueError("Not a valid XLSX workbook")
         import openpyxl
         workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
     except Exception:
