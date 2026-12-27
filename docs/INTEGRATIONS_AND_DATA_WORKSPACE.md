@@ -245,3 +245,10 @@ does not execute or evaluate formulas on the server.
 Resend hard bounces and complaints are also placed on an organization-scoped
 hashed-recipient suppression list. Subsequent email queue requests for those
 recipients are rejected, preventing accidental repeat sends.
+
+
+Twilio STOP-family keywords now revoke matching channel consent across the
+organization records and cancel still-pending outbox messages for that
+recipient/channel. START-family keywords only restore consent when the sender
+maps to one unambiguous consent record; previously queued messages are not
+replayed automatically.
