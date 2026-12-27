@@ -850,3 +850,13 @@ def test_executive_report_is_tenant_scoped(setup):
  report=get(a,root+'/intelligence/executive-report')
  assert report['generated_from']=='persisted tenant operational records'
  assert report['kpis']['products']>=1
+
+
+def test_resend_email_queue_is_confirmed_and_idempotent(setup):
+ a,f,o,root,order=setup
+ message={'recipient':'ops@example.com','subject':'SupplyMind test','body':'Test only','idempotency_key':'resend-test-0001','confirm_send':True}
+ first=post(a,root+'/communications/emails',message,202)
+ second=post(a,root+'/communications/emails',message,202)
+ assert first['outbox_id']==second['outbox_id'] and second['duplicate_request'] is True
+ changed=dict(message);changed['body']='Changed'
+ post(a,root+'/communications/emails',changed,409)
