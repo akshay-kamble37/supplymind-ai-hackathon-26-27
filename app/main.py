@@ -564,7 +564,7 @@ from .inventory_intelligence import (
     stockout_risk as calculate_stockout_risk,
     abc_xyz_classification,
 )
-from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xlsx as intelligence_read_xlsx, read_xlsx_all as intelligence_read_xlsx_all, build_xlsx as intelligence_build_xlsx, profile_table, suggest_supply_chain_columns, clean_records
+from .spreadsheet_intelligence import read_csv as intelligence_read_csv, read_xlsx as intelligence_read_xlsx, read_xlsx_all as intelligence_read_xlsx_all, build_xlsx as intelligence_build_xlsx, join_records as intelligence_join_records, pivot_records as intelligence_pivot_records, profile_table, suggest_supply_chain_columns, clean_records
 from .supplier_intelligence import supplier_scorecard
 from .provider_integrations import integration_status
 
@@ -791,6 +791,35 @@ async def intelligence_spreadsheet_workbook(request:Request,ctx=Depends(org_cont
         error(422,str(exc))
     audit(s,ctx,'intelligence.spreadsheet_workbook_profiled',{'sheet_count':len(sheets),'sheet_names':list(sheets)[:20]})
     trace_operation('spreadsheet-workbook-profile',ctx[1].org_id,'spreadsheet_workbook',{'sheet_count':len(sheets)},{'status':'success'})
+    return result
+
+
+@app.post(P+'/intelligence/spreadsheet/workbook/join')
+async def intelligence_spreadsheet_join(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','procurement','finance','warehouse','auditor'})
+    content=await request.body()
+    try:
+        sheets=intelligence_read_xlsx_all(content)
+        left_name=request.headers.get('x-left-sheet','')
+        right_name=request.headers.get('x-right-sheet','')
+        if left_name not in sheets or right_name not in sheets:error(422,'Select existing worksheet names')
+        result=intelligence_join_records(sheets[left_name],sheets[right_name],request.headers.get('x-left-key',''),request.headers.get('x-right-key',''),request.headers.get('x-join-type','left'))
+    except ValueError as exc:error(422,str(exc))
+    audit(s,ctx,'intelligence.spreadsheet_joined',{'left_sheet':left_name,'right_sheet':right_name,'result_rows':result['result_rows']})
+    return result
+
+
+@app.post(P+'/intelligence/spreadsheet/workbook/pivot')
+async def intelligence_spreadsheet_pivot(request:Request,ctx=Depends(org_context,scope="function"),s=Depends(db,scope="function")):
+    guard(ctx,{'admin','manager','procurement','finance','warehouse','auditor'})
+    content=await request.body()
+    try:
+        sheets=intelligence_read_xlsx_all(content)
+        sheet_name=request.headers.get('x-sheet-name','')
+        if sheet_name not in sheets:error(422,'Select an existing worksheet name')
+        result=intelligence_pivot_records(sheets[sheet_name],request.headers.get('x-group-by',''),request.headers.get('x-sum-column') or None)
+    except ValueError as exc:error(422,str(exc))
+    audit(s,ctx,'intelligence.spreadsheet_pivoted',{'sheet_name':sheet_name,'groups':result['groups']})
     return result
 
 
