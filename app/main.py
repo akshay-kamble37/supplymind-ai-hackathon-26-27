@@ -933,3 +933,63 @@ def communication_outbox(limit:int=Query(default=30,ge=1,le=100),ctx=Depends(org
     guard(ctx,{'admin','manager','auditor'})
     rows=s.scalars(select(IntegrationOutbox).where(IntegrationOutbox.org_id==ctx[1].org_id,IntegrationOutbox.destination=='twilio').order_by(IntegrationOutbox.created_at.desc()).limit(limit)).all()
     return {'messages':[{'id':x.id,'event_type':x.event_type,'status':x.status,'attempts':x.attempts,'created_at':x.created_at,'delivered_at':x.delivered_at,'last_error_type':x.last_error_type} for x in rows]}
+
+
+async def _verified_twilio_form(request:Request):
+    from urllib.parse import parse_qs
+    from .provider_integrations import verify_twilio_signature
+    token=os.getenv('TWILIO_AUTH_TOKEN','')
+    base=os.getenv('PUBLIC_BASE_URL','').rstrip('/')
+    if not token or not base.startswith('https://'):error(503,'Twilio callback verification is not configured')
+    raw=await request.body()
+    try:params={k:v[-1] for k,v in parse_qs(raw.decode('utf-8'),keep_blank_values=True).items()}
+    except UnicodeDecodeError:error(422,'Invalid callback body')
+    url=base+request.url.path
+    if request.url.query:url+='?'+request.url.query
+    if not verify_twilio_signature(url,params,request.headers.get('x-twilio-signature',''),token):error(401,'Invalid Twilio callback signature')
+    return params
+
+@app.post('/api/v1/integrations/twilio/inbound')
+async def twilio_inbound(request:Request,s=Depends(db,scope="function")):
+    params=await _verified_twilio_form(request)
+    sender=params.get('From','')
+    recipient=params.get('To','')
+    body=params.get('Body','').strip().upper()
+    channel='whatsapp' if sender.startswith('whatsapp:') or recipient.startswith('whatsapp:') else 'sms'
+    sender=sender.removeprefix('whatsapp:')
+    if not re.fullmatch(r'\\+[1-9][0-9]{7,14}',sender):error(422,'Invalid sender number')
+    if body in {'STOP','STOPALL','UNSUBSCRIBE','CANCEL','END','QUIT'}:
+        opted_in=False
+    elif body in {'START','UNSTOP','SUBSCRIBE'}:
+        opted_in=True
+    else:
+        return Response(content='<Response/>',media_type='application/xml')
+    recipient_hash=digest(channel+':'+sender)
+    row=s.scalar(select(CommunicationConsent).where(CommunicationConsent.org_id==os.getenv('DEFAULT_COMMUNICATION_ORG_ID',''),CommunicationConsent.channel==channel,CommunicationConsent.recipient_hash==recipient_hash))
+    # Phone consent is organization-scoped; inbound keywords cannot safely infer
+    # which tenant owns a shared phone number. Update only an unambiguous match.
+    if not row:
+        matches=s.scalars(select(CommunicationConsent).where(CommunicationConsent.channel==channel,CommunicationConsent.recipient_hash==recipient_hash)).all()
+        if len(matches)==1:row=matches[0]
+    if row:
+        row.opted_in=opted_in
+        row.consent_source='twilio_keyword'
+        row.updated_at=now()
+    message='You have been unsubscribed from SupplyMind messages.' if not opted_in else 'You are subscribed to SupplyMind messages.'
+    return Response(content='<Response><Message>'+message+'</Message></Response>',media_type='application/xml')
+
+@app.post('/api/v1/integrations/twilio/status')
+async def twilio_status(request:Request,s=Depends(db,scope="function")):
+    params=await _verified_twilio_form(request)
+    outbox_id=request.query_params.get('outbox_id','')
+    row=s.get(IntegrationOutbox,outbox_id)
+    if not row or row.destination!='twilio':error(404,'Message reference not found')
+    sid=params.get('MessageSid') or params.get('SmsSid')
+    if sid and row.provider_reference and sid!=row.provider_reference:error(409,'Provider message reference mismatch')
+    status_value=params.get('MessageStatus') or params.get('SmsStatus','').lower()
+    if sid:row.provider_reference=sid[:120]
+    if status_value=='delivered':
+        row.status='DELIVERED';row.delivered_at=now();row.last_error_type=None
+    elif status_value in {'failed','undelivered'}:
+        row.status='FAILED';row.last_error_type='ProviderDeliveryFailure'
+    return {'outbox_id':row.id,'status':row.status}
