@@ -279,7 +279,7 @@ def start_agent_team_job(data: CopilotInput, ctx=Depends(org_context, scope="fun
             **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
                                           advanced["next_nodes"], advanced["complete"], data, snap),
             "native_checkpoint": advanced["checkpoint"],
-            "manual_retries": retries + (1 if run.status == "FAILED" else 0),
+            "manual_retries": 0,
         }
         run.status = run.result["execution_status"]
     except Exception as exc:
