@@ -136,3 +136,20 @@ def test_exotel_voice_agent_uses_bidirectional_stream_without_recording(monkeypa
     assert captured["form"]["StreamType"]==["bidirectional"]
     assert captured["form"]["Record"]==["false"]
     assert captured["form"]["StatusCallbackEvents[]"]==["answered","terminal"]
+
+def test_sarvam_translate_supports_extended_indic_locales(monkeypatch):
+    from app import provider_integrations
+    monkeypatch.setenv("ENABLE_SARVAM", "true")
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    captured = {}
+    def fake_post(url, payload, headers, timeout=12):
+        captured.update({"url": url, "payload": payload, "headers": headers})
+        return {"translated_text": "draft translation"}
+    monkeypatch.setattr(provider_integrations, "_post", fake_post)
+    result = sarvam_translate("Supply chain review", "en-IN", "brx-IN", approved=True)
+    assert result["translated_text"] == "draft translation"
+    assert captured["payload"]["model"] == "sarvam-translate:v1"
+    assert captured["payload"]["target_language_code"] == "brx-IN"
+    assert captured["headers"]["api-subscription-key"] == "test-key"
+
+
