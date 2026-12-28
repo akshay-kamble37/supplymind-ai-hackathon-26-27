@@ -55,3 +55,24 @@ A passing Chromium smoke test is not a complete visual or accessibility certific
 ## Conclusion
 
 The concrete responsive overflow and button-semantics issues found in this pass are fixed, and the automated frontend checks are green on the verified commit. Do not interpret this audit as proof that every visual defect has been eliminated or that the frontend has passed an independent accessibility audit.
+
+## Follow-up assessment: accessibility and localization
+
+### Automated accessibility checks
+
+- Added axe-core browser checks using WCAG 2.0 A/AA, WCAG 2.1 A/AA and WCAG 2.2 AA rule tags.
+- The browser suite checks the authenticated overview, warehouse directory and route-planning page in both UI implementations, plus the legacy Intelligence Workspace.
+- The first axe run found a serious color-contrast issue in the legacy control tower: default blue link text on its dark header and muted text at a 4.32:1 contrast ratio.
+- Corrected the header link styling and darkened the muted text token to meet the normal-text 4.5:1 threshold.
+- The follow-up CI run is required to confirm the correction and reveal any further violations. A passing automated scan still does not replace manual keyboard, screen-reader and visual testing.
+
+### Localization coverage assessment
+
+- The locale selector exposes 23 language options.
+- The shared core-message dictionary currently contains entries for 19 of those languages; Bodo (`brx`), Kashmiri (`ks`), Meitei (`mni`) and Santali (`sat`) have no dedicated core-message dictionary and fall back to English.
+- Business-label dictionaries are uneven: Hindi and Marathi contain around 76 entries each; six additional languages contain around 40 entries each; ten languages contain around 20 entries each. The remainder of the UI can still fall back to English.
+- This is not complete 23-language localization. All strings, pluralization, date/number formatting, RTL layouts, domain terminology and accessibility labels still need translation completeness checks and native-speaker review.
+
+### Assessment status
+
+The automated contrast check has already identified and driven a concrete CSS correction. Full WCAG conformance and complete multilingual quality remain open until the follow-up scan and human QA are complete.
