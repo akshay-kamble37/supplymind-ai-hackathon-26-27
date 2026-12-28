@@ -1697,6 +1697,29 @@ export default function Home() {
       setNotice("Saved.");
     });
   }
+  async function runDurableAgent(data: unknown) {
+    await perform(async () => {
+      let current = await api(root + "/agent-team/jobs", data) as Row;
+      setResult(current);
+      setNotice("Agent team started. Saving specialist checkpoints…");
+      for (let step = 0; step < 10 && current.status === "RUNNING"; step += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 120));
+        current = await api(root + "/agent-runs/" + encodeURIComponent(String(current.id)) + "/resume", {}) as Row;
+        setResult(current);
+      }
+      await load();
+      setResult(current);
+      setNotice(
+        current.status === "COMPLETED"
+          ? "Agent analysis completed. Review evidence before requesting approval."
+          : current.status === "PARTIAL"
+            ? "Agent analysis completed with partial evidence. Review failed checks before approval."
+            : current.status === "RUNNING"
+              ? "Agent analysis is safely checkpointed. Resume it from Analysis history."
+              : "Agent analysis paused. Review the checkpoint and retry policy before continuing.",
+      );
+    });
+  }
   const field = (key: string, label: string, type?: string): Field => ({
     key,
     label,
@@ -2250,7 +2273,7 @@ export default function Home() {
           orders={lookup.orders ?? []}
           busy={busy}
           locale={locale}
-          onSubmit={(payload) => mutate("/copilot", payload)}
+          onSubmit={(payload) => runDurableAgent(payload)}
         />
         {isRecord(result) && isRecord(result.result) && (
           <PlanningAssistantDashboard
