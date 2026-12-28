@@ -161,13 +161,13 @@ WORKFLOW_AGENTS = {
     "logistics": [
         "logistics",
         "finance",
-        "validation",
+        "governance",
     ],
 
     "resilience": AGENT_ORDER,
 
     "governance": [
-        "validation",
+        "governance",
     ],
 
     "simulation": [
