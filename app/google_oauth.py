@@ -28,6 +28,8 @@ GOOGLE_CERTS = "https://www.googleapis.com/oauth2/v3/certs"
 
 
 def settings():
+    if os.getenv("ENABLE_GOOGLE_OIDC", "false").lower() != "true":
+        error(503, "Google sign-in is disabled")
     client_id = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
     client_secret = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
     redirect_uri = os.getenv("GOOGLE_OAUTH_REDIRECT_URI", "").strip()
