@@ -1973,3 +1973,30 @@ footer {
     min-width: 0;
   }
 }
+
+@media (max-width: 640px) {
+  .ie-primary-nav-wrap {
+    display: block;
+    flex: 0 0 100%;
+    position: relative;
+    left: 0;
+    right: auto;
+  }
+
+  .ie-primary-nav-inner {
+    display: block;
+    width: calc(100vw - 32px);
+    max-width: calc(100vw - 32px);
+    margin-left: 16px;
+    margin-right: 16px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .ie-primary-nav {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
