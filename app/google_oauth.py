@@ -47,7 +47,10 @@ def secure_cookie():
 
 @app.get("/api/v1/auth/google/start")
 def google_start():
-    client_id, _, redirect_uri = settings()
+    try:
+        client_id, _, redirect_uri = settings()
+    except Exception:
+        return RedirectResponse("/?auth_error=google_not_configured", status_code=303)
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     params = {
@@ -138,7 +141,9 @@ def google_callback(request: Request, code: str = "", state: str = "", error_cod
     if identity:
         account = s.get(User, identity.user_id)
         if not account or account.email != address:
-            return RedirectResponse("/?auth_error=google_signin_failed", status_code=303)
+            response = RedirectResponse("/?auth_error=google_signin_failed", status_code=303)
+            response.delete_cookie(STATE_COOKIE, path="/api/v1/auth/google", secure=secure_cookie(), httponly=True, samesite="lax")
+            return response
     else:
         account = s.scalar(select(User).where(User.email == address))
         if account is None:
