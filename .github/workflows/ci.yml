@@ -82,6 +82,8 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: npm install --no-audit --no-fund && npm run build
         working-directory: frontend
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund axe-core
+        working-directory: frontend
       - run: python tests/browser_smoke.py
 
   windows-local:
