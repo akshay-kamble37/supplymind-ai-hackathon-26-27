@@ -10,11 +10,11 @@ Keep APP_ENV=hosted_demo until the production security gate is cleared. Configur
 
 ## Optional integrations
 
-SMTP requires ENABLE_ACCOUNT_EMAIL, ACCOUNT_EMAIL_PROVIDER=smtp and the documented TLS SMTP settings. HTTPS email uses ACCOUNT_EMAIL_PROVIDER=resend, RESEND_API_KEY and SMTP_FROM. Enable REQUIRE_VERIFIED_EMAIL only after confirmed delivery and an account recovery review.
+SMTP requires ENABLE_ACCOUNT_EMAIL, ACCOUNT_EMAIL_PROVIDER=smtp and the documented TLS SMTP settings. HTTPS account email uses ACCOUNT_EMAIL_PROVIDER=resend and RESEND_API_KEY; operational email additionally requires ENABLE_RESEND_OPERATIONS=true, RESEND_FROM and RESEND_WEBHOOK_SECRET. Enable REQUIRE_VERIFIED_EMAIL only after confirmed delivery and an account recovery review.
 
 Hosted model calls require ENABLE_HOSTED_AI=true and ALLOW_HOSTED_AI_DATA=true, authorized external processing, HOSTED_LLM_API_KEY, HOSTED_LLM_MODEL and the corresponding HOSTED_EMBEDDING variables. The implemented hosted endpoint is OpenAI; usage may incur charges. The embedding dimension is 768. Do not mix vectors from different model identities. Local and deterministic operation remain available without external credentials.
 
-Google OpenID Connect sign-in is implemented with authorization-code flow, state and nonce cookies, signed RS256 ID-token verification against Google's rotating JWKS, issuer/audience/expiry checks, verified-email linking, and a persisted provider subject in `auth_identities`. Set `ENABLE_GOOGLE_OIDC=true` and configure `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and the exact HTTPS `GOOGLE_OAUTH_REDIRECT_URI` in the deployment secret store; register that callback URL in Google Cloud. Apply Alembic migration `0019_google_identity` before deploying this code. No Google access or refresh token is stored. Provider account setup and live sign-in verification remain release checks.
+Google OpenID Connect sign-in is implemented with authorization-code flow, state and nonce cookies, signed RS256 ID-token verification against Google's rotating JWKS, issuer/audience/expiry checks, verified-email linking, and a persisted provider subject in `auth_identities`. Set `ENABLE_GOOGLE_OIDC=true` and configure `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and the exact HTTPS `GOOGLE_OAUTH_REDIRECT_URI` in the deployment secret store; register that callback URL in Google Cloud. Apply Alembic migration `0019_google_identity` before deploying this code. No Google access or refresh token is stored. Provider account setup, setting ENABLE_GOOGLE_OIDC=true after checking the actual client values, applying migration 0019, and live sign-in verification remain release checks.
 
 ## Database backup
 
@@ -43,3 +43,12 @@ For a cold start, allow the readiness request to finish. For a timed-out write, 
 ## Release gate
 
 Record CI results, migration compatibility, provider delivery and recovery-drill results, security review, and user acceptance before considering public production activation. No runbook or passing CI alone certifies a production release. External purchasing, financial transfers and carrier booking remain disabled.
+
+## Verification snapshot — 2026-12-28
+
+- GitHub Actions run `52210851109` passed all six jobs on commit `bfd16503731b8a5e5a2a80edaf183da2085ae113`: SQLite, PostgreSQL 16, Windows regression, browser smoke, frontend build and dependency security.
+- Render reports that commit live; application startup completed and the service returned HTTP 200 to its startup probes. This confirms a live pilot deployment, not production readiness.
+- GitHub's combined status still reports a Vercel build-rate-limit failure. The connected Vercel project lookup did not return a matching project; do not claim Vercel is deployed until the project/account issue is resolved and a fresh deployment is green.
+- The Render environment-variable name audit excludes linked environment groups and never reads values. Direct service keys did not include enablement/configuration keys for Google OIDC, Resend operations, Twilio, n8n, Sarvam or Exotel. Langfuse key names were present but ENABLE_LANGFUSE was not in the direct key list. Resend API key name was present but RESEND_FROM and RESEND_WEBHOOK_SECRET were not. Verify linked groups and set required values only in Render's secret settings.
+- Do not enable external integrations merely by toggling flags. Each provider must have valid credentials, verified sender/callback URLs, consent controls and successful end-to-end tests.
+- The production startup guard in `app/main.py` intentionally remains active. Remove it only after the independent security review, identity verification, rate-limit review and production PostgreSQL sign-off.
