@@ -87,7 +87,7 @@ def test_nine_agent_team_has_registered_read_tools():
 
     assert len(AGENT_ORDER) == 8
     assert set(AGENT_ORDER) == set(AGENT_CONFIG)
-    assert {"demand", "finance"}.issubset(AGENT_ORDER)
+    assert {"disruption", "simulation", "finance", "governance"}.issubset(AGENT_ORDER)
     assert len(AGENT_ORDER) + 1 == 9  # manager/supervisor plus specialists
     assert all(
         tool_name in REGISTRY
@@ -95,5 +95,7 @@ def test_nine_agent_team_has_registered_read_tools():
         for tool_name in config["tools"]
     )
     assert {"demand", "finance"}.issubset(WORKFLOW_AGENTS["recovery"])
-    assert "demand" in WORKFLOW_AGENTS["inventory"]
+    assert "governance" in WORKFLOW_AGENTS["inventory"]
     assert "finance" in WORKFLOW_AGENTS["procurement"]
+    assert "disruption" in WORKFLOW_AGENTS["resilience"]
+    assert "simulation" in WORKFLOW_AGENTS["simulation"]
