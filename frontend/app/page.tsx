@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { locales, t, translated, localeStatus, ui } from "./locales";
+import { locales, t, translated, localeStatus, ui, applyUiTranslations } from "./locales";
 import { PlanningAssistantDashboard } from "./planning/PlanningDashboard";
 import { PlanningForm } from "./planning/PlanningForm";
 import {
@@ -1338,6 +1338,7 @@ export default function Home() {
     [result, setResult] = useState<unknown>(null);
   const [query, setQuery] = useState<RecordQuery>(initialQuery),
     [total, setTotal] = useState(0);
+  const [, setTranslationVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const identityRequest = useRef(0);
@@ -1444,6 +1445,20 @@ export default function Home() {
       identityRequest.current++;
     };
   }, []);
+  useEffect(() => {
+    const cached = localStorage.getItem("supplymind-ui-translations:" + locale);
+    if (cached) {
+      try {
+        const parsed: unknown = JSON.parse(cached);
+        if (isRecord(parsed) && Object.values(parsed).every((value) => typeof value === "string")) {
+          applyUiTranslations(locale, parsed as Record<string, string>);
+          setTranslationVersion((version) => version + 1);
+        }
+      } catch {
+        localStorage.removeItem("supplymind-ui-translations:" + locale);
+      }
+    }
+  }, [locale]);
   useEffect(() => {
     const direction = ["ur", "ks", "sd"].includes(locale) ? "rtl" : "ltr";
     document.documentElement.lang = locale;
@@ -1703,6 +1718,22 @@ export default function Home() {
       await load();
       setResult(r);
       setNotice("Saved.");
+    });
+  }
+  async function translateUiCatalog() {
+    await perform(async () => {
+      const response = await api(root + "/localization/ui-catalog", {
+        locale,
+        allow_external_processing: true,
+      });
+      if (!isRecord(response) || !isRecord(response.translations)) {
+        throw Error("The translation service returned an invalid UI catalogue.");
+      }
+      const translations = response.translations as Record<string, string>;
+      applyUiTranslations(locale, translations);
+      localStorage.setItem("supplymind-ui-translations:" + locale, JSON.stringify(translations));
+      setTranslationVersion((version) => version + 1);
+      setNotice("Interface labels translated. Machine translation draft — native-speaker review is still required.");
     });
   }
   async function runDurableAgent(data: unknown) {
@@ -4111,6 +4142,14 @@ export default function Home() {
             onToggleMenu={() => setMenuOpen((v) => !v)}
             showWorkspaceControls={true}
           />
+          {org && ["admin", "manager"].includes(role) && locale !== "en" && (
+            <div className="inline-actions" role="group" aria-label="Interface translation">
+              <button type="button" className="secondary" disabled={busy} onClick={translateUiCatalog}>
+                Translate remaining interface labels with Sarvam
+              </button>
+              <span className="muted">Sends fixed UI labels only; not business records.</span>
+            </div>
+          )}
           <PrimaryNavigation
             groups={groups}
             activeGroupKey={activeGroup.key}
