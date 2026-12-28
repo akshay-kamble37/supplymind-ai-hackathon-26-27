@@ -173,9 +173,10 @@ def email(value):
  value=value.strip().lower()
  if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',value): error(422,'Invalid email')
  return value
-def login_cookie(s,u,response):
+def login_cookie(s,u,response,same_site='strict'):
  token=secrets.token_urlsafe(32); s.add(LoginSession(token_hash=digest(token),user_id=u.id,expires=now()+TTL)); s.flush()
- response.set_cookie(COOKIE,token,max_age=TTL,httponly=True,secure=(PROD or HOSTED),samesite='strict',path='/')
+ if same_site not in ('strict','lax'): raise ValueError('Unsupported session cookie policy')
+ response.set_cookie(COOKIE,token,max_age=TTL,httponly=True,secure=(PROD or HOSTED),samesite=same_site,path='/')
 def user(request:Request,s=Depends(db,scope="function")):
  token=request.cookies.get(COOKIE,'')
  if not token: error(401,'Sign in required')
