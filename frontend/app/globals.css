@@ -1779,6 +1779,14 @@ footer {
     width: 100%;
     gap: 10px;
   }
+  .ie-masthead-right {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
   .ie-account-chip {
     display: none;
   }
