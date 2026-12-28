@@ -237,3 +237,12 @@ Added isolated multi-order baseline/scenario comparisons for warehouse, supplier
 
 ## Authorization and retrieval hardening
 Unified record query authorization so server pagination cannot bypass private-agent, workflow-owner and governance-role checks. Membership is checked before acquiring the organization lock and rechecked after it for writes. Lexical retrieval preserves Unicode combining marks, normalizes new text, filters tenant-scoped candidates before a documented scan bound and reports truncation. Added permission parity and Marathi evidence retrieval tests. Added a dedicated dependency-security CI job for Python and production npm dependency audits; a successful scan is not formal security certification. CI pending.
+
+## Pre-test implementation batch — 2026-12-28
+
+This entry supersedes earlier baseline statements above where later implementation notes conflict with the original milestone table. It does not mark the project release-ready.
+
+- Expanded the LangGraph team to one manager/supervisor plus eight specialist nodes: Inventory, Procurement, Logistics, Optimization, Risk, Validation, Demand Forecasting and Finance. Demand Forecasting uses the persisted sales forecast and inventory-policy tools; Finance uses registered cost, transport, penalty, savings and budget tools. Workflow selection includes the relevant specialists. Added a regression asserting the nine-role composition and that every advertised specialist tool is present in the callable registry.
+- Improved the Next.js global stylesheet with keyboard-visible focus, disabled-control affordances, RTL planning-card/table alignment, narrow-screen form and planning layouts, touch-friendly table scrolling and reduced-motion support. The application already applies locale-based `lang` and `dir` attributes from the saved locale; this batch preserves that behavior.
+- Updated the interactive agent inspection utility's label to reflect the nine-role team.
+- These are code changes only. The new regression and frontend build/browser behavior must pass CI before this batch is considered verified. This does not complete all original requirements: the original specification's full 23-locale translation quality, Auth0/identity-provider expectations, all 50 tool semantics, full agent checkpoint/resume behavior, provider account verification, benchmarks, security review and production deployment remain separate acceptance gates. Product-scope decisions made later by the project owner continue to govern promoted navigation/features.
