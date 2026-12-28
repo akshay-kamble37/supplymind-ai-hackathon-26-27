@@ -206,6 +206,140 @@ def _execute_agent_team(
     return result, execution_status
 
 
+def _checkpointed_agent_result(state, checkpoint, next_nodes, complete, data, snap):
+    events = state.get("events", [])
+    outputs = state.get("agent_outputs", {})
+    completed_events = [event for event in events if event.get("status") == "COMPLETED"]
+    failed_events = [event for event in events if event.get("status") != "COMPLETED"]
+    completed_agents = sum(1 for value in outputs.values() if value.get("status") == "COMPLETED")
+    partial_agents = sum(1 for value in outputs.values() if value.get("status") == "PARTIAL")
+    failed_agents = sum(1 for value in outputs.values() if value.get("status") == "FAILED")
+    if complete:
+        execution_status = "FAILED" if not completed_events else ("PARTIAL" if failed_events or partial_agents or failed_agents else "COMPLETED")
+    else:
+        execution_status = "RUNNING"
+    result = {
+        "mode": "checkpointed_multi_agent_langgraph",
+        "workflow": data.workflow,
+        "selection_mode": state.get("selection_mode", ""),
+        "execution_status": execution_status,
+        "selected_agents": state.get("selected_agents", []),
+        "agent_outputs": outputs,
+        "events": events,
+        "trace_ids": [event["trace_id"] for event in events if event.get("trace_id")],
+        "selected_tools": list(dict.fromkeys(event["tool"] for event in completed_events)),
+        "failed_tools": list(dict.fromkeys(event["tool"] for event in failed_events)),
+        "final_report": state.get("final_report", {}) if complete else {},
+        "next_nodes": next_nodes,
+        "snapshot_fingerprint": fingerprint(snap),
+        "external_commitments": False,
+        "external_commitment_status": "NONE_EXECUTED",
+        "checkpoint_mode": "native_langgraph_json",
+    }
+    if complete:
+        from .summaries import summary
+        localized = summary(data.locale, completed_events, [])
+        result["locale_requested"] = data.locale
+        result["localized_summary"] = localized
+        result["localized_summary_available"] = not localized["fallback"]
+    result["summary"] = {
+        "status": execution_status,
+        "agents_completed": completed_agents,
+        "agents_partial": partial_agents,
+        "agents_failed": failed_agents,
+        "tools_completed": len(completed_events),
+        "tools_failed": len(failed_events),
+        "workflow": data.workflow,
+    }
+    return result
+
+
+@app.post(P + '/agent-team/jobs', status_code=202)
+def start_agent_team_job(data: CopilotInput, ctx=Depends(org_context, scope="function"), s=Depends(db, scope="function")):
+    if data.locale not in LOCALES:
+        error(422, "Unsupported locale")
+    guard(ctx, PLAN)
+    oid = ctx[1].org_id
+    lock_org(s, oid)
+    owned(s, Order, data.order_id, oid)
+    snap = tool_snapshot(s, oid, data.order_id)
+    run = AgentRun(
+        org_id=oid, order_id=data.order_id, user_id=ctx[0].id,
+        request=data.message, locale=data.locale, status="RUNNING",
+        result={"mode": "checkpointed_multi_agent_langgraph", "workflow": data.workflow,
+                "snapshot_fingerprint": fingerprint(snap), "native_checkpoint": None,
+                "next_nodes": [], "external_commitments": False},
+    )
+    s.add(run)
+    s.flush()
+    try:
+        from .agent_team import run_agent_team_checkpointed
+        advanced = run_agent_team_checkpointed(data.message, snap, data.workflow, run.id)
+        run.result = {
+            **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
+                                          advanced["next_nodes"], advanced["complete"], data, snap),
+            "native_checkpoint": advanced["checkpoint"],
+        }
+        run.status = run.result["execution_status"]
+    except Exception as exc:
+        run.status = "FAILED"
+        run.result = {**run.result, "execution_status": "FAILED",
+                      "last_error_type": type(exc).__name__,
+                      "message": "Agent workflow could not advance. No operational action was executed."}
+    audit(s, ctx, "agent.team_job_started", {"run_id": run.id, "status": run.status})
+    return output(run)
+
+
+@app.post(P + '/agent-runs/{run_id}/resume')
+def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"), s=Depends(db, scope="function")):
+    guard(ctx, PLAN)
+    oid = ctx[1].org_id
+    lock_org(s, oid)
+    run = owned(s, AgentRun, run_id, oid)
+    if run.user_id != ctx[0].id and ctx[1].role != "admin":
+        error(404, "Agent run not found")
+    if run.status in ("COMPLETED", "PARTIAL", "STALE"):
+        return output(run)
+    if run.status != "RUNNING" or not run.result.get("native_checkpoint"):
+        error(409, "Only a checkpointed running agent job can be resumed")
+    member = s.scalar(select(Membership).where(Membership.org_id == oid, Membership.user_id == run.user_id))
+    original = s.get(User, run.user_id)
+    if not original or not member or member.role not in PLAN:
+        run.status = "STALE"
+        run.result = {**run.result, "execution_status": "STALE", "message": "Original requester no longer has planning permission."}
+        return output(run)
+    snap = tool_snapshot(s, oid, run.order_id)
+    if run.result.get("snapshot_fingerprint") != fingerprint(snap):
+        run.status = "STALE"
+        run.result = {**run.result, "execution_status": "STALE", "message": "Business records changed; start a fresh analysis."}
+        return output(run)
+    data = CopilotInput(order_id=run.order_id, message=run.request,
+                        locale=run.locale, workflow=run.result.get("workflow", "auto"))
+    try:
+        from .agent_team import run_agent_team_checkpointed
+        advanced = run_agent_team_checkpointed(
+            run.request, snap, data.workflow, run.id,
+            checkpoint=run.result["native_checkpoint"],
+        )
+        run.result = {
+            **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
+                                          advanced["next_nodes"], advanced["complete"], data, snap),
+            "native_checkpoint": advanced["checkpoint"],
+        }
+        run.status = run.result["execution_status"]
+        audit(s, ctx, "agent.team_job_checkpointed", {
+            "run_id": run.id, "status": run.status,
+            "completed_specialists": len(advanced["state"].get("agent_outputs", {})),
+        })
+    except Exception as exc:
+        run.status = "FAILED"
+        run.result = {**run.result, "execution_status": "FAILED",
+                      "last_error_type": type(exc).__name__,
+                      "message": "Agent workflow paused at its last durable checkpoint. Review before retrying."}
+        audit(s, ctx, "agent.team_job_failed", {"run_id": run.id, "error_type": type(exc).__name__})
+    return output(run)
+
+
 @app.post(P + '/agent-team')
 def agent_team(
     data: CopilotInput,
