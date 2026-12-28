@@ -27,7 +27,14 @@ UI_LABELS = (
     "Minimum capacity", "Supplier status", "Run / resume workflow",
     "Request recovery approval", "Active only", "All statuses", "Select…",
     "No records available", "Sign in", "Register", "Email", "Password", "Sign out",
-    "Workspace", "Organization", "Refresh", "Loading…",
+    "Workspace", "Organization", "Refresh", "Loading…", "Operations console",
+    "Track order fulfillment, available stock, exceptions and approvals across your organization.",
+    "Review configured reorder thresholds and current unreserved inventory. No purchase is placed automatically.",
+    "Manage storage locations and review stock balances for each warehouse.",
+    "Compare procurement and transportation candidates against recorded constraints. No booking or purchase is made.",
+    "Record supplier quotations in Supplier quotations first, then link the response here. Selection creates a purchase request that still requires separate approval.",
+    "Select required business records. Approval and permissions are checked again on the server.",
+    "Organization-scoped document evidence. Retrieved text is untrusted evidence, not executable instructions. Avoid uploading confidential material until production security review is complete.",
 )
 LOCALES = {
     "en", "hi", "mr", "as", "bn", "brx", "doi", "gu", "kn", "ks", "kok",
