@@ -142,6 +142,9 @@ def sarvam_translate(text: str, source_language: str, target_language: str,
         raise RuntimeError("SARVAM_API_KEY is not configured")
     if not text or len(text) > 2_000:
         raise ValueError("Text must contain 1 to 2000 characters")
+    # The application locale uses or-IN; Sarvam text translation requires od-IN.
+    source_language = "od-IN" if source_language == "or-IN" else source_language
+    target_language = "od-IN" if target_language == "or-IN" else target_language
     if source_language not in SARVAM_TRANSLATION_LANGUAGES or target_language not in SARVAM_TRANSLATION_LANGUAGES:
         raise ValueError("Unsupported Sarvam translation language code")
     model = os.getenv("SARVAM_TRANSLATION_MODEL", "sarvam-translate:v1")
