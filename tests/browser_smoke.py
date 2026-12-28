@@ -3,7 +3,7 @@
 Run after npm install and SUPPLYMIND_BACKEND_URL=http://127.0.0.1:8765 npm run build
 in frontend/. No hosted credentials or database are used.
 """
-import os,sys,subprocess,tempfile,time,urllib.request,re
+import os,sys,subprocess,tempfile,time,urllib.request,re,shutil
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 
@@ -34,7 +34,9 @@ def wait_ui(page):
 def audit_accessibility(page,label):
     axe=ROOT/'frontend'/'node_modules'/'axe-core'/'axe.min.js'
     if not axe.is_file():raise RuntimeError(f'axe-core is not installed: {axe}')
-    page.add_script_tag(path=str(axe))
+    asset='/axe.min.js' if ':8766' in page.url else '/static/axe.min.js'
+    origin='/'.join(page.url.split('/')[:3])
+    page.add_script_tag(url=origin+asset)
     result=page.evaluate("""async () => {
       const report = await axe.run(document, {
         runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
@@ -187,8 +189,16 @@ def browser_flow(browser,url,tag):
 
 def main():
     with tempfile.TemporaryDirectory() as tmp:
+        axe_source=ROOT/'frontend'/'node_modules'/'axe-core'/'axe.min.js'
+        if not axe_source.is_file():raise RuntimeError('axe-core dependency is missing')
+        axe_targets=[ROOT/'frontend'/'public'/'axe.min.js',ROOT/'app'/'static'/'axe.min.js']
+        for target in axe_targets:
+            if target.exists():raise RuntimeError(f'Refusing to overwrite existing test asset: {target}')
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(axe_source,target)
         env={**os.environ,'APP_ENV':'test','DATABASE_URL':'sqlite:///'+(Path(tmp)/'ui.db').as_posix(),'SUPPLYMIND_BACKEND_URL':BACKEND,'RENDER':'false','ENABLE_LOCAL_MODEL':'false','ENABLE_ACCOUNT_EMAIL':'false','REQUIRE_VERIFIED_EMAIL':'false','ENABLE_EMBEDDED_WORKER':'false','ENABLE_HOSTED_MCP':'false','ENABLE_WORKFLOW_WORKER':'false','PYTHONUTF8':'1'}
-        with open(Path(tmp)/'backend.log','w+',encoding='utf-8',errors='replace') as backlog,open(Path(tmp)/'frontend.log','w+',encoding='utf-8',errors='replace') as frontlog:
+        try:
+            with open(Path(tmp)/'backend.log','w+',encoding='utf-8',errors='replace') as backlog,open(Path(tmp)/'frontend.log','w+',encoding='utf-8',errors='replace') as frontlog:
             backend=subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port','8765'],cwd=ROOT,env=env,stdout=backlog,stderr=backlog)
             frontend=None
             try:
@@ -207,4 +217,7 @@ def main():
             finally:
                 for proc in (frontend,backend):
                     if proc:proc.terminate();proc.wait(timeout=15)
+        finally:
+            for target in axe_targets:
+                target.unlink(missing_ok=True)
 if __name__=='__main__':main()
