@@ -6,6 +6,8 @@ No Google access or refresh token is persisted.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import secrets
@@ -56,6 +58,8 @@ def google_start():
         return RedirectResponse("/?auth_error=google_not_configured", status_code=303)
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     params = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
@@ -63,23 +67,26 @@ def google_start():
         "scope": "openid email profile",
         "state": state,
         "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
         "prompt": "select_account",
     }
     response = RedirectResponse(GOOGLE_AUTH + "?" + urllib.parse.urlencode(params), status_code=302)
     response.set_cookie(
-        STATE_COOKIE, state + "." + nonce, max_age=600, httponly=True,
+        STATE_COOKIE, state + "." + nonce + "." + verifier, max_age=600, httponly=True,
         secure=secure_cookie(), samesite="lax", path="/api/v1/auth/google",
     )
     return response
 
 
-def exchange_code(code: str, client_id: str, client_secret: str, redirect_uri: str):
+def exchange_code(code: str, client_id: str, client_secret: str, redirect_uri: str, verifier: str):
     payload = urllib.parse.urlencode({
         "code": code,
         "client_id": client_id,
         "client_secret": client_secret,
         "redirect_uri": redirect_uri,
         "grant_type": "authorization_code",
+        "code_verifier": verifier,
     }).encode()
     request = urllib.request.Request(
         GOOGLE_TOKEN, data=payload,
@@ -124,13 +131,13 @@ def google_callback(request: Request, code: str = "", state: str = "", error_cod
     cookie = request.cookies.get(STATE_COOKIE, "")
     response.delete_cookie(STATE_COOKIE, path="/api/v1/auth/google", secure=secure_cookie(), httponly=True, samesite="lax")
     try:
-        if error_code or not code or len(code) > 4096 or not state or len(state) > 256 or "." not in cookie:
+        if error_code or not code or len(code) > 4096 or not state or len(state) > 256 or cookie.count(".") != 2:
             raise ValueError("Google authorization was not completed")
-        expected_state, nonce = cookie.split(".", 1)
+        expected_state, nonce, verifier = cookie.split(".", 2)
         if not secrets.compare_digest(state, expected_state):
             raise ValueError("Invalid OAuth state")
         client_id, client_secret, redirect_uri = settings()
-        token = exchange_code(code, client_id, client_secret, redirect_uri)
+        token = exchange_code(code, client_id, client_secret, redirect_uri, verifier)
         subject, address, name = verified_claims(token, client_id, nonce)
     except Exception:
         # Do not leak OAuth codes, token claims, provider responses or account existence.
