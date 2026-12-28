@@ -17,20 +17,20 @@ export type AgentKey =
   | "procurement"
   | "logistics"
   | "optimization"
-  | "risk"
-  | "validation"
-  | "demand"
-  | "finance";
+  | "disruption"
+  | "finance"
+  | "governance"
+  | "simulation";
 
 export const AGENT_KEYS: AgentKey[] = [
   "inventory",
   "procurement",
   "logistics",
   "optimization",
-  "risk",
-  "validation",
-  "demand",
+  "disruption",
   "finance",
+  "governance",
+  "simulation",
 ];
 
 export const AGENT_DISPLAY_NAMES: Record<AgentKey, string> = {
@@ -38,10 +38,10 @@ export const AGENT_DISPLAY_NAMES: Record<AgentKey, string> = {
   procurement: "Procurement Agent",
   logistics: "Logistics Agent",
   optimization: "Optimization Agent",
-  risk: "Risk Agent",
-  validation: "Validation Agent",
-  demand: "Demand Forecasting Agent",
-  finance: "Finance Agent",
+  disruption: "Disruption Intelligence Agent",
+  finance: "Financial Intelligence Agent",
+  governance: "Governance and Execution Agent",
+  simulation: "Digital Twin and Simulation Agent",
 };
 
 export const WORKFLOW_OPTIONS: Array<{
