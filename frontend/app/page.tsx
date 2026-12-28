@@ -1420,6 +1420,14 @@ export default function Home() {
     }
   }
   useEffect(() => {
+    const authError = new URLSearchParams(window.location.search).get("auth_error");
+    if (authError === "google_not_configured") {
+      setError("Google sign-in is not configured yet. Use email and password or configure the provider.");
+      window.history.replaceState({}, "", window.location.pathname);
+    } else if (authError === "google_signin_failed") {
+      setError("Google sign-in could not be completed. Please try again.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
     let active = true;
     void identity()
       .catch((e) => {
