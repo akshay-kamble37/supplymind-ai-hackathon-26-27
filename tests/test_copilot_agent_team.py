@@ -272,7 +272,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
         )
         self._assert_structured_response(run, "inventory")
         self.assertEqual(run["status"], "COMPLETED")
-        self.assertEqual(run["result"]["selected_agents"], ["inventory", "validation"])
+        self.assertEqual(run["result"]["selected_agents"], ["inventory", "governance"])
 
         actions = [a["action"] for a in get(self.admin, self.root + "/records/audit")]
         self.assertIn("agent.team_run", actions)
