@@ -822,7 +822,7 @@ function PortfolioPanel({
                     })}
                   />
                   {planning && (
-                    <button
+                    <button type="button"
                       disabled={busy}
                       onClick={() =>
                         void onPropose(ids, String(result.source_fingerprint))
@@ -2259,7 +2259,7 @@ export default function Home() {
             {planning &&
               isRecord(result.input) &&
               result.candidates.filter(isRecord).map((c) => (
-                <button
+                <button type="button"
                   key={String(c.carrier_id)}
                   disabled={busy}
                   onClick={() =>
@@ -2418,7 +2418,7 @@ export default function Home() {
                 planning &&
                 action("Execute approved plan", "/plans/" + r.id + "/execute")}
               {r.status === "VERIFIED" && (
-                <button
+                <button type="button"
                   className="secondary"
                   disabled={busy}
                   onClick={() =>
@@ -2484,7 +2484,7 @@ export default function Home() {
               })
             }
           />
-          <button
+          <button type="button"
             className="danger"
             disabled={busy}
             onClick={() =>
@@ -2499,7 +2499,7 @@ export default function Home() {
         </article>
         <article className="panel">
           <h3>Email verification</h3>
-          <button
+          <button type="button"
             disabled={busy}
             onClick={() =>
               void perform(async () => {
@@ -2530,7 +2530,7 @@ export default function Home() {
     body = (
       <>
         <div className="actions" style={{ marginBottom: 14 }}>
-          <button
+          <button type="button"
             disabled={busy}
             onClick={() => void getResult("/reports/summary")}
           >
@@ -2565,7 +2565,7 @@ export default function Home() {
                   </div>
                 ))}
             </div>
-            <button
+            <button type="button"
               className="secondary"
               onClick={() => {
                 const blob = new Blob([JSON.stringify(result, null, 2)], {
@@ -2687,7 +2687,7 @@ export default function Home() {
           are recorded in the database.
         </p>
         <div className="actions" style={{ marginBottom: 12 }}>
-          <button
+          <button type="button"
             className="secondary"
             disabled={busy}
             onClick={() => void getResult("/system-status")}
@@ -2754,14 +2754,14 @@ export default function Home() {
           <article className="panel" key={String(r.id)}>
             <h3>{text(r.title)}</h3>
             <div className="actions">
-              <button
+              <button type="button"
                 className="secondary"
                 disabled={busy}
                 onClick={() => void getResult("/conversations/" + r.id)}
               >
                 Open history
               </button>
-              <button
+              <button type="button"
                 className="danger"
                 disabled={busy}
                 onClick={() => {
@@ -3164,7 +3164,7 @@ export default function Home() {
                   "Change role",
                   "/members/" + r.user_id + "/role",
                 )}
-                <button
+                <button type="button"
                   className="danger"
                   disabled={busy}
                   onClick={() => {
@@ -3321,7 +3321,7 @@ export default function Home() {
                   "Reindex next four chunks",
                   "/knowledge/documents/" + d.id + "/reindex",
                 )}
-                <button
+                <button type="button"
                   className="danger"
                   disabled={busy}
                   onClick={() => {
@@ -3711,7 +3711,7 @@ export default function Home() {
           {records.map((r) => (
             <article key={String(r.id)} className="panel">
               <h3>{text(r.name)}</h3>
-              <button
+              <button type="button"
                 disabled={busy}
                 onClick={() =>
                   void getResult("/route-matrices/" + r.id + "/optimize")
