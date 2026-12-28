@@ -918,7 +918,7 @@ def test_ui_catalog_translation_requires_consent_and_uses_fixed_labels(setup,mon
     calls = []
     def fake_translate(text, source, target, approved=False):
         calls.append((source, target, approved))
-        return {"translated_text": "\\n".join(line + " (draft)" for line in text.splitlines())}
+        return {"translated_text": "\n".join(line + " (draft)" for line in text.splitlines())}
     monkeypatch.setattr(localization, "sarvam_translate", fake_translate)
     post(a, root + "/localization/ui-catalog", {
         "locale": "brx", "allow_external_processing": False,
