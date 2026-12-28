@@ -890,20 +890,11 @@ def test_every_registered_read_tool_executes_and_satisfies_its_output_contract(s
     from app.tools import REGISTRY, run_read_tool
     from app.tool_contracts import OUTPUT_MODELS
     a, f, outsider, root, order = setup
-    snapshot_data = tool_snapshot(
-        __import__('app.db', fromlist=['Session']).Session(),
-        root.split('/')[2],
-        order,
-    )
     assert set(REGISTRY) == set(OUTPUT_MODELS)
     assert len(REGISTRY) >= 30
-    for name in sorted(REGISTRY):
-        with pytest.raises(Exception) if False else _null_context():
+    with Session() as session:
+        snapshot_data = tool_snapshot(session, root.split('/')[2], order)
+        for name in sorted(REGISTRY):
             result = run_read_tool(name, snapshot_data)
             assert isinstance(result, dict), name
             OUTPUT_MODELS[name].model_validate(result)
-
-
-class _null_context:
-    def __enter__(self): return self
-    def __exit__(self, *args): return False
