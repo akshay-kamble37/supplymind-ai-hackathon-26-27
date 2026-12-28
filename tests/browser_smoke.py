@@ -31,6 +31,28 @@ def fill_form(page,button,fields):
 def wait_ui(page):
     expect(page.locator('body')).not_to_have_attribute('aria-busy','true',timeout=20000)
     expect(page.locator('.loading-panel')).to_have_count(0,timeout=20000)
+def audit_accessibility(page,label):
+    axe=ROOT/'frontend'/'node_modules'/'axe-core'/'axe.min.js'
+    if not axe.is_file():raise RuntimeError(f'axe-core is not installed: {axe}')
+    page.add_script_tag(path=str(axe))
+    result=page.evaluate("""async () => {
+      const report = await axe.run(document, {
+        runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
+      });
+      return {
+        passes: report.passes.length,
+        violations: report.violations.map(v => ({
+          id: v.id, impact: v.impact, help: v.help,
+          nodes: v.nodes.slice(0, 8).map(n => ({
+            target: n.target, summary: n.failureSummary
+          }))
+        }))
+      };
+    }""")
+    serious=[v for v in result['violations'] if v['impact'] in ('critical','serious')]
+    print(f'A11Y {label}: {result["passes"]} rules passed; {len(result["violations"])} violations; {len(serious)} serious/critical',flush=True)
+    if serious:raise AssertionError(f'{label} accessibility violations: {serious}')
+
 def browser_flow(browser,url,tag):
     context=browser.new_context(viewport={'width':1440,'height':900})
     warehouse_group='Products & partners' if tag=='render' else 'Inventory'
@@ -94,6 +116,11 @@ def browser_flow(browser,url,tag):
     fill_form(page,'Sign in',{'Email':tag+'@example.test','Password':'local-test-password-12345'})
     expect(page.locator('nav[aria-label="Main navigation"] button')).to_have_count(11,timeout=20000)
     wait_ui(page)
+    audit_accessibility(page,tag+' authenticated overview')
+    nav(page,warehouse_group);wait_ui(page);tab(page,warehouse_tab);wait_ui(page)
+    audit_accessibility(page,tag+' warehouse directory')
+    nav(page,'Logistics');wait_ui(page);tab(page,'Route planning');wait_ui(page)
+    audit_accessibility(page,tag+' route planning')
     context.close()
     context=browser.new_context(viewport={'width':1440,'height':900})
     page=context.new_page()
@@ -142,6 +169,7 @@ def browser_flow(browser,url,tag):
         page.goto(url+'/static/intelligence.html',wait_until='networkidle')
         expect(page.get_by_role('heading',name='Intelligence Workspace')).to_be_visible()
         expect(page.locator('#intel-status')).to_be_visible()
+        audit_accessibility(page,'legacy intelligence workspace')
         assert page.locator('button:not([type])').count()==0, 'Intelligence workspace controls must declare button type explicitly'
         for width,height in ((320,740),(360,800),(390,844),(768,1024)):
             page.set_viewport_size({'width':width,'height':height})
