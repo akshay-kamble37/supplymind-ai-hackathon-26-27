@@ -308,7 +308,8 @@ def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"
         error(409, "Manual retry limit reached")
     member = s.scalar(select(Membership).where(Membership.org_id == oid, Membership.user_id == run.user_id))
     original = s.get(User, run.user_id)
-    if not original or not member or member.role not in PLAN:
+    if (not original or not member or member.role not in PLAN
+            or (os.getenv("REQUIRE_VERIFIED_EMAIL", "false").lower() == "true" and original.email_verified_at is None)):
         run.status = "STALE"
         run.result = {**run.result, "execution_status": "STALE", "message": "Original requester no longer has planning permission."}
         return output(run)
@@ -329,6 +330,7 @@ def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"
             **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
                                           advanced["next_nodes"], advanced["complete"], data, snap),
             "native_checkpoint": advanced["checkpoint"],
+            "manual_retries": retries + (1 if run.status == "FAILED" else 0),
         }
         run.status = run.result["execution_status"]
         audit(s, ctx, "agent.team_job_checkpointed", {
