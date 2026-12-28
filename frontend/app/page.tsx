@@ -1728,6 +1728,25 @@ export default function Home() {
       );
     });
   }
+  async function resumeSavedAgent(run: Row) {
+    await perform(async () => {
+      let current = run;
+      for (let step = 0; step < 10 && ["RUNNING", "FAILED"].includes(String(current.status)); step += 1) {
+        current = await api(root + "/agent-runs/" + encodeURIComponent(String(current.id)) + "/resume", {}) as Row;
+        setResult(current);
+        if (current.status === "FAILED") break;
+      }
+      await load();
+      setResult(current);
+      setNotice(
+        current.status === "COMPLETED"
+          ? "Agent analysis completed. Review evidence before requesting approval."
+          : current.status === "PARTIAL"
+            ? "Agent analysis completed with partial evidence."
+            : "Agent analysis remains checkpointed. Review its status and retry allowance.",
+      );
+    });
+  }
   const field = (key: string, label: string, type?: string): Field => ({
     key,
     label,
@@ -3967,6 +3986,17 @@ export default function Home() {
             </div>
           </details>
         )}
+        {page === "agent_runs" && records.filter((run) =>
+          ["RUNNING", "FAILED"].includes(String(run.status)) &&
+          isRecord(run.result) && run.result.checkpoint_available === true
+        ).map((run) => (
+          <div className="inline-actions" key={String(run.id)}>
+            <span>Agent run {String(run.id).slice(0, 8)} · {String(run.status).toLowerCase()}</span>
+            <button type="button" className="secondary" disabled={busy} onClick={() => resumeSavedAgent(run)}>
+              Resume checkpoint
+            </button>
+          </div>
+        ))}
         <h2 className="records-heading">{ui(locale, "Records")}</h2>
         <Table
           serverPaged={!!pagingConfig[page]}
