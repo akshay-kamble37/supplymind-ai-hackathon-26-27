@@ -1,5 +1,5 @@
 """Read-only model-selected tools, LangGraph and isolated digital scenarios."""
-import os,json,urllib.request,re,copy,time
+import os,json,urllib.request,re,copy,time,logging
 from .local_model import enabled as model_enabled, embedding_model
 from typing import TypedDict, Literal
 from fastapi import Depends
@@ -286,6 +286,7 @@ def start_agent_team_job(data: CopilotInput, ctx=Depends(org_context, scope="fun
         }
         run.status = run.result["execution_status"]
     except Exception as exc:
+        logging.getLogger(__name__).exception("Checkpointed agent start failed")
         run.status = "FAILED"
         run.result = {**run.result, "execution_status": "FAILED",
                       "last_error_type": type(exc).__name__,
@@ -341,6 +342,7 @@ def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"
             "completed_specialists": len(advanced["state"].get("agent_outputs", {})),
         })
     except Exception as exc:
+        logging.getLogger(__name__).exception("Checkpointed agent resume failed")
         run.status = "FAILED"
         run.result = {**run.result, "execution_status": "FAILED",
                       "last_error_type": type(exc).__name__,
