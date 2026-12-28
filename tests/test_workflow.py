@@ -253,6 +253,18 @@ def test_original_mandatory_tool_names_and_read_contracts():
     assert set(MANDATORY_TOOLS)<=set(REGISTRY)|set(ACTIONS)
     assert set(REGISTRY)==set(OUTPUT_MODELS)
 
+def test_all_mandatory_action_tools_have_strict_inputs_and_authorized_handlers():
+    from app.action_gateway import ACTIONS
+    from app.tools import REGISTRY
+    assert set(MANDATORY_TOOLS) <= set(REGISTRY) | set(ACTIONS)
+    for name, (schema, roles, description, handler) in ACTIONS.items():
+        assert callable(schema.model_validate), name
+        assert callable(handler), name
+        assert isinstance(description, str) and description.strip(), name
+        assert schema.model_config.get('extra') == 'forbid', name
+        assert roles is None or isinstance(roles, set), name
+
+
 def test_cancel_outstanding_purchase_keeps_receipts(setup):
     a,f,o,root,order=setup
     stock=get(a,root+'/records/inventory')[0];offer=get(a,root+'/records/offers')[0]
