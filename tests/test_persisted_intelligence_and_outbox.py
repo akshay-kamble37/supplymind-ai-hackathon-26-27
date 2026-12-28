@@ -79,3 +79,21 @@ def test_scanned_pdf_ocr_is_never_enabled_without_explicit_server_opt_in(monkeyp
     monkeypatch.setenv("ENABLE_LOCAL_OCR","false")
     with pytest.raises(ValueError,match="ENABLE_LOCAL_OCR"):
         extract_document(data,"blank-scan.pdf",allow_local_ocr=True)
+
+def test_nine_agent_team_has_registered_read_tools():
+    """Manager plus eight specialists; every advertised tool must be callable."""
+    from app.agent_team import AGENT_CONFIG, AGENT_ORDER, WORKFLOW_AGENTS
+    from app.tools import REGISTRY
+
+    assert len(AGENT_ORDER) == 8
+    assert set(AGENT_ORDER) == set(AGENT_CONFIG)
+    assert {"demand", "finance"}.issubset(AGENT_ORDER)
+    assert len(AGENT_ORDER) + 1 == 9  # manager/supervisor plus specialists
+    assert all(
+        tool_name in REGISTRY
+        for config in AGENT_CONFIG.values()
+        for tool_name in config["tools"]
+    )
+    assert {"demand", "finance"}.issubset(WORKFLOW_AGENTS["recovery"])
+    assert "demand" in WORKFLOW_AGENTS["inventory"]
+    assert "finance" in WORKFLOW_AGENTS["procurement"]
