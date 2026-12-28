@@ -60,6 +60,13 @@ class Membership(ID,OrgID,Base):
  user_id:Mapped[str]=mapped_column(ForeignKey('users.id'))
  role:Mapped[str]=mapped_column(String(30))
  __table_args__=(UniqueConstraint('org_id','user_id'),)
+class AuthIdentity(ID,Base):
+ __tablename__='auth_identities'
+ user_id:Mapped[str]=mapped_column(ForeignKey('users.id'),index=True)
+ provider:Mapped[str]=mapped_column(String(30))
+ subject:Mapped[str]=mapped_column(String(255))
+ created_at:Mapped[int]=mapped_column(default=now)
+ __table_args__=(UniqueConstraint('provider','subject'),UniqueConstraint('user_id','provider'))
 class LoginSession(Base):
  __tablename__='sessions'
  token_hash:Mapped[str]=mapped_column(String(64),primary_key=True)
