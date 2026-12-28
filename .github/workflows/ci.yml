@@ -16,6 +16,7 @@ jobs:
       - run: DATABASE_URL=sqlite:///./migration-test.db alembic upgrade head
       - run: DATABASE_URL=sqlite:///./migration-test.db alembic downgrade base
       - run: node --check app/static/app.js
+      - run: node --check app/static/intelligence.js
   postgresql:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -61,6 +62,7 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npm run build
+      - run: npm run typecheck
 
   browser:
     runs-on: ubuntu-latest
