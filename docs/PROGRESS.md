@@ -1,49 +1,43 @@
 # Implementation progress — local pilot v0.1.0
 
-## Evidence and milestone tracker
+## Current implementation and release status — 2026-12-28
 
-| Milestone | Status | Evidence or remaining scope |
+| Area | Current status | Evidence / remaining work |
 |---|---|---|
-| M01 | Partial | Repository structure, requirements snapshot, documented architecture; full architecture and backlog diagrams pending |
-| M02 | Partial | 17 SQLAlchemy tables, initial Alembic migration, SQLite test DB and small fictional seed; Neon, pgvector, Redis, full seed and PostgreSQL verification pending |
-| M03 | Partial | Local registration/login/logout, hashed sessions, organization creation, role assignment via invitations, tenant checks; Google optional but not implemented, email verification/recovery/rate limiting and full permission matrix pending |
-| M04 | Partial | Product, warehouse, supplier, stock, offer, order records; internal purchase, reservation, shipment and audit records; remaining business modules and UI pending |
-| M05 | Partial | 11/50 actual registered read-only tools tested, trace logging, typed order ID; write tools, typed outputs, full per-tool policy metadata and retries pending |
-| M06 | Pending | LangGraph, 9 autonomous agents, Gemini, checkpoints, SSE and dynamic tool selection not implemented |
-| M07 | Partial | Exact constrained single-SKU cost allocation; integrated OR-Tools, transportation, multi-SKU and warehouse constraints pending |
-| M08 | Partial | Seeded disruption, shortage and impact calculations; automatic event detection and worker pending |
-| M09 | Partial | Approval and rejection, separate approver, immutable-by-API proposal snapshot, expiry/staleness, transactional execution, idempotency, audit and record verification tested locally; full policy engine and outbox pending |
-| M10 | Partial | Isolated what-if quantity/budget/deadline comparison; persistent simulations, React Flow graph and SimPy digital twin pending |
-| M11 | Pending | RAG, pgvector, document ingestion and memory |
-| M12 | Pending | MCP server and tests |
-| M13 | Pending | All 23 required locales and RTL support; pilot UI English only |
-| M14 | Partial | Same-origin responsive control tower, record tables, forms, approval workflow and tool console; requested Next.js frontend, public pages, broader UX and browser verification pending |
-| M15 | Partial | Local tenant, approval, request-header, staleness and idempotency tests; production hardening, concurrency on PostgreSQL, injection tests and scans pending |
-| M16 | Partial | 11 API tests passed; browser test blocked; 12-scenario suite, benchmarks and AI/locale evaluations pending |
-| M17 | Pending | No repository or cloud deployment for SupplyMind was located; Docker and CI config included, not run in cloud |
-| M18 | Pending | No production-ready release; only local pilot delivered |
+| Architecture and scope | Implemented for pilot | Next.js 16 frontend, FastAPI backend, tenant-scoped operations, agent workflows and integration adapters documented. Digital Twin and standalone What-if Simulation are not promoted product features. |
+| Database and migrations | CI verified | SQLite and PostgreSQL 16 migration upgrade/downgrade/upgrade checks pass in GitHub Actions. Live Neon production configuration and data migration are not independently verified. |
+| Identity and access | Code implemented; live IdP pending | Local auth, password hashing, tenant RBAC, Google OIDC with PKCE/state/nonce and identity linking are in code. Google client values exist as Render key names, but values are not inspected and `ENABLE_GOOGLE_OIDC` is not present in the service's direct environment key list. |
+| Business operations | Broad pilot implementation | Products, warehouses, suppliers, stock, orders, procurement, receipts, shipments, approvals, audit and related records are implemented. Some integrations remain intentionally internal/demo-only. |
+| Business tools | Acceptance suite passing | Mandatory tool names, typed read-tool output contracts and governed action routes are present. The full CI suite passes; action lifecycle and domain edge-case coverage still needs continued expansion. |
+| Agent orchestration | Checkpoint/resume CI verified | Manager plus eight specialist roles, native LangGraph checkpoint persistence, tenant/requester revalidation, snapshot staleness protection and bounded retries. SQLite, PostgreSQL and Windows regression suites pass on the latest green run. |
+| Forecasting and optimization | Implemented with bounded scope | Persisted sales observations, inventory policy and forecasting tools, OR-Tools-based planning and constraint checks are present. Provider/data quality and real customer-scale benchmarking remain. |
+| Disruptions and approvals | Implemented with governance | Disruption analysis, approval workflows, audit trail and idempotent internal actions exist. External purchases/payments/carrier bookings remain disabled. |
+| Knowledge and integrations | Code implemented; provider setup pending | RAG/knowledge and MCP paths exist. Resend, Twilio, n8n, Sarvam, Exotel and Langfuse adapters are implemented but must not be described as live until their provider credentials and callbacks are verified. |
+| Localization | Partial implementation | 23 locale codes, RTL handling, Sarvam full-coverage translation API and consent-based dynamic translation of primary navigation/common UI labels and descriptions. Some page-specific copy and native-speaker review remain. |
+| Frontend and UX | CI verified | Next.js production build and browser smoke tests pass, including the mobile navigation viewport regression check. Native-speaker visual review and broader device/browser coverage remain. |
+| Security | Automated CI checks passing; independent review pending | Dependency audit passes. Production startup guard remains active; identity hardening, rate-limit review, threat modeling and independent security sign-off are release blockers. |
+| Deployment | Render pilot deployment live | Render reports the latest `main` commit deployed and application startup complete. Vercel commit status reports a build-rate-limit failure and the connected Vercel project search returned no matching project. No production release is approved. |
 
-## Verification performed
+## Latest verification evidence
 
-- `python -m pytest -q`: 11 passed, zero failed/skipped.
-- `node --check app/static/app.js`: passed.
-- Alembic SQLite upgrade to `0001_initial` and rollback to base: passed, disposable database.
-- Python compile check: passed.
-- Real browser smoke test: attempted; `net::ERR_BLOCKED_BY_ADMINISTRATOR` navigating to local server. Browser UI not independently verified.
-- Dependency retrieval: npm and pip DNS resolution errors. No new libraries installed.
-- GitHub repository check (connected owner): no SupplyMind AI repository visible. Connector has no repository-creation operation.
-- Neon project lookup: no matching SupplyMind project.
-- Vercel project lookup: no matching SupplyMind project on the selected connected account.
-- Render workspace lookup succeeded; no service creation/deployment was attempted.
-- Production PostgreSQL schema, live credentials, cloud CI, image build, LLM, MCP and public deployment: not verified or executed.
+- GitHub Actions workflow run **52210851109** completed with conclusion **success** on 2026-12-28 for commit `bfd16503731b8a5e5a2a80edaf183da2085ae113`.
+- Passing jobs: SQLite, PostgreSQL 16, Windows local regression, browser smoke, frontend production build and dependency security.
+- The first run exposed a real agent graph compilation defect (`CompiledStateGraph` was compiled twice); this was fixed by injecting the checkpointer into `build_agent_team` before compilation. The next green run verified checkpointed execution on SQLite and PostgreSQL.
+- The browser suite exposed a mobile navigation width defect; the navigation container CSS was constrained to the viewport while retaining horizontal tab scrolling. The latest run passed the browser suite.
+- Render service `supplymind-ai-hackathon-26-27` reports the latest commit live and logs show application startup complete and HTTP 200 health/root probes.
+- The combined GitHub commit status still reports Vercel failure with a build-rate-limit target. The connected Vercel project lookup returned no matching project, so Vercel deployment is not verified.
+- No external provider credentials were read or exposed. Render's direct environment-variable name listing (which excludes linked environment groups) does not show the enablement/configuration keys for Google OIDC, Resend operations, Twilio, n8n, Sarvam or Exotel. Langfuse key names exist, but its enablement flag is absent from that direct list. Resend API key name exists, but sender and webhook-secret names are absent.
+- Production remains disabled by the explicit startup guard in `app/main.py`. Do not remove that guard until identity verification, rate limiting, production PostgreSQL tests and independent security review are signed off.
 
-## Decisions and limitations
+## Release gates still open
 
-Chose email/password registration over Google OAuth to avoid external identity credentials. No Auth0 dependency. Chose a small, testable offline core rather than fake completion. Local demo uses SQLite, plain JavaScript, exact simplified optimization, explicit tools and no live external actions. All cloud resources and unrelated repositories remain unchanged. Production is disabled. External API and OAuth secrets must be entered only in provider secret settings, not committed to a repository.
+1. Configure and verify Google OAuth, Resend sender/webhook, Twilio, n8n, Sarvam, Exotel and Langfuse credentials/callbacks in provider secret stores. Do not paste secrets into GitHub or chat.
+2. Resolve the Vercel build-rate-limit/project-access issue, or explicitly choose Render as the sole pilot deployment target.
+3. Verify live health/readiness, database connectivity, migration state, backups, TLS, callback reachability, alerting and rollback procedures.
+4. Complete independent security review and verify production identity/rate-limit controls before changing the production startup guard.
+5. Conduct native-speaker review of all 23 locales and broader responsive/accessibility QA.
 
-## Next implementation order
-
-Create a new dedicated GitHub repository; finish M02–M03 using isolated Neon/PostgreSQL, Alembic and identity security; implement full business modules and the 50-tool gateway; integrate Gemini/LangGraph with real traces and approvals; implement OR-Tools/SimPy and digital twin; complete knowledge/MCP/23 locales and Next.js migration; run full verification/security/benchmark suite; only then deploy and verify all services.
+**Status:** automated acceptance and regression checks are complete and green for the recorded commit. External provider configuration, Vercel deployment verification and production release sign-off are not complete. This project is not marked production-ready.
 
 ## M02 continuation — 2026-12-04
 
