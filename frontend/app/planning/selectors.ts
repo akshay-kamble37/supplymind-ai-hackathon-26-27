@@ -489,11 +489,11 @@ function buildAgentMetrics(agentKey: AgentKey, events: AgentEvent[]): KeyMetric[
     if (rank && Array.isArray(rank.ranked_candidates)) {
       metrics.push({ label: "Ranked alternatives", value: formatNumber(rank.ranked_candidates.length) });
     }
-  } else if (agentKey === "risk") {
+  } else if (agentKey === "disruption") {
     const dis = getCompletedEvent(events, "detect_disruption")?.result;
     const root = getCompletedEvent(events, "analyze_root_cause")?.result;
-    const fail = getCompletedEvent(events, "simulate_supplier_failure")?.result;
-    const surge = getCompletedEvent(events, "simulate_demand_surge")?.result;
+    const affected = getCompletedEvent(events, "get_affected_orders")?.result;
+    const impact = getCompletedEvent(events, "calculate_disruption_impact")?.result;
     if (dis && Array.isArray(dis.disruptions)) {
       metrics.push({
         label: "Open disruptions",
@@ -508,27 +508,38 @@ function buildAgentMetrics(agentKey: AgentKey, events: AgentEvent[]): KeyMetric[
         tone: root.excluded_offers.length > 0 ? "warn" : "good",
       });
     }
+    if (affected && Array.isArray(affected.potentially_affected_orders)) {
+      metrics.push({
+        label: "Affected open orders",
+        value: formatNumber(affected.potentially_affected_orders.length),
+        tone: affected.potentially_affected_orders.length > 0 ? "warn" : "good",
+      });
+    }
+    if (impact && safeNumber(impact.shortage) !== null) {
+      metrics.push({ label: "Impacted shortage units", value: formatQuantity(impact.shortage), tone: safeNumber(impact.shortage)! > 0 ? "warn" : "good" });
+    }
+  } else if (agentKey === "simulation") {
+    const fail = getCompletedEvent(events, "simulate_supplier_failure")?.result;
+    const surge = getCompletedEvent(events, "simulate_demand_surge")?.result;
+    const recovery = getCompletedEvent(events, "simulate_recovery_plan")?.result;
     if (fail && Array.isArray(fail.cases)) {
       const infeasibleCases = fail.cases.filter(
         (c) => isRecord(c) && safeText(c.solver_status, "") !== "OPTIMAL",
       ).length;
       metrics.push({
-        label: "Critical outage cases",
+        label: "Infeasible supplier outage cases",
         value: `${infeasibleCases}/${fail.cases.length}`,
         tone: infeasibleCases > 0 ? "bad" : "good",
       });
     }
     if (surge && isRecord(surge.scenario)) {
       const st = safeText(surge.scenario.solver_status, "");
-      if (st) {
-        metrics.push({
-          label: "+25% demand surge",
-          value: formatLabel(st),
-          tone: st === "OPTIMAL" ? "good" : "warn",
-        });
-      }
+      if (st) metrics.push({ label: "+25% demand surge", value: formatLabel(st), tone: st === "OPTIMAL" ? "good" : "warn" });
     }
-  } else if (agentKey === "validation") {
+    if (recovery && isRecord(recovery.scenario)) {
+      metrics.push({ label: "Recovery scenario", value: formatLabel(recovery.scenario.solver_status), tone: recovery.scenario.solver_status === "OPTIMAL" ? "good" : "warn" });
+    }
+  } else if (agentKey === "governance") {
     const budget = getCompletedEvent(events, "validate_budget")?.result;
     const constraints = getCompletedEvent(events, "validate_constraints")?.result;
     const policy = getCompletedEvent(events, "validate_business_policy")?.result;
@@ -637,25 +648,32 @@ function buildFactualAgentSummary(agentKey: AgentKey, events: AgentEvent[], stat
     if (parts.length) return `${parts.join(". ")}.`;
   }
 
-  if (agentKey === "risk") {
+  if (agentKey === "disruption") {
     const dis = getCompletedEvent(events, "detect_disruption")?.result;
-    const surge = getCompletedEvent(events, "simulate_demand_surge")?.result;
-    const fail = getCompletedEvent(events, "simulate_supplier_failure")?.result;
     const parts: string[] = [];
+    const affected = getCompletedEvent(events, "get_affected_orders")?.result;
     if (dis && Array.isArray(dis.disruptions)) {
       parts.push(`${dis.disruptions.length} disruption record${dis.disruptions.length === 1 ? "" : "s"}`);
     }
-    if (fail && Array.isArray(fail.cases)) {
-      const bad = fail.cases.filter((c) => isRecord(c) && safeText(c.solver_status, "") !== "OPTIMAL").length;
-      parts.push(`${bad} of ${fail.cases.length} single-supplier outage scenario${fail.cases.length === 1 ? "" : "s"} infeasible`);
-    }
-    if (surge && isRecord(surge.scenario)) {
-      parts.push(`25% demand surge is ${formatLabel(surge.scenario.solver_status)}`);
+    if (affected && Array.isArray(affected.potentially_affected_orders)) {
+      parts.push(`${affected.potentially_affected_orders.length} potentially affected open orders`);
     }
     if (parts.length) return `${parts.join("; ")}.`;
   }
 
-  if (agentKey === "validation") {
+  if (agentKey === "simulation") {
+    const surge = getCompletedEvent(events, "simulate_demand_surge")?.result;
+    const fail = getCompletedEvent(events, "simulate_supplier_failure")?.result;
+    const parts: string[] = [];
+    if (fail && Array.isArray(fail.cases)) {
+      const bad = fail.cases.filter((c) => isRecord(c) && safeText(c.solver_status, "") !== "OPTIMAL").length;
+      parts.push(`${bad} of ${fail.cases.length} single-supplier outage scenarios infeasible`);
+    }
+    if (surge && isRecord(surge.scenario)) parts.push(`25% demand surge is ${formatLabel(surge.scenario.solver_status)}`);
+    if (parts.length) return `${parts.join("; ")}.`;
+  }
+
+  if (agentKey === "governance") {
     const budget = getCompletedEvent(events, "validate_budget")?.result;
     const policy = getCompletedEvent(events, "validate_business_policy")?.result;
     const parts: string[] = [];
@@ -679,7 +697,7 @@ export function getAgentCards(run: UnknownRecord): AgentCardData[] {
     ? result.selected_agents.filter((x): x is string => typeof x === "string")
     : [];
 
-  // Determine which of the 6 specialist agents are present in this response.
+  // Determine which of the eight specified specialist agents are present in this response.
   const presentKeys = AGENT_KEYS.filter((key) => {
     return (
       key in agentOutputs ||
