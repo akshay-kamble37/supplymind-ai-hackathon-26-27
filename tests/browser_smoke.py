@@ -142,6 +142,7 @@ def browser_flow(browser,url,tag):
         page.goto(url+'/static/intelligence.html',wait_until='networkidle')
         expect(page.get_by_role('heading',name='Intelligence Workspace')).to_be_visible()
         expect(page.locator('#intel-status')).to_be_visible()
+        assert page.locator('button:not([type])').count()==0, 'Intelligence workspace controls must declare button type explicitly'
         for width,height in ((320,740),(360,800),(390,844),(768,1024)):
             page.set_viewport_size({'width':width,'height':height})
             overflow=page.evaluate('({viewport:window.innerWidth,document:document.documentElement.scrollWidth,body:document.body.scrollWidth})')
@@ -149,6 +150,8 @@ def browser_flow(browser,url,tag):
             for selector in ('header','main','.intel-grid'):
                 box=page.locator(selector).first.bounding_box()
                 assert box and box['x']>=-3 and box['x']+box['width']<=width+3, f'Intelligence workspace element exceeds {width}px: {selector} {box}'
+    if tag=='next':
+        assert page.locator('button:not([type])').count()==0, 'Next.js controls must declare button type explicitly'
     assert not errors,errors
     assert not http_errors,http_errors
     print(f'{tag}: PASS — registration, existing-account re-login, organization, 11 groups, warehouse create/edit, stock, {len(visited)} contextual pages, responsive layout'+(', intelligence workspace' if tag=='render' else ''),flush=True)
