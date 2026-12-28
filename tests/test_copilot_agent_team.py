@@ -246,7 +246,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
             )
         self.assertEqual(run["status"], "COMPLETED")
         self.assertEqual(run["result"]["selection_mode"], "keyword_fallback")
-        self.assertEqual(run["result"]["selected_agents"], ["inventory", "governance"])
+        self.assertEqual(run["result"]["selected_agents"], ["inventory", "disruption", "governance"])
 
         def bad_allowlist(path, payload, timeout=8):
             return {"choices": [{"message": {"content": json.dumps({"agents": ["execute_purchase"]})}}]}
