@@ -689,3 +689,16 @@ Object.assign(businessLabels,{
     "Cancel": "رد ڪريو"
   }
 });
+
+export const applyUiTranslations=(locale:string,translations:Record<string,string>)=>{
+  businessLabels[locale]={...(businessLabels[locale]??{}),...translations};
+  const labels:Record<string,string>={
+    dashboard:"Overview",signin:"Sign in",register:"Register",email:"Email",
+    password:"Password",logout:"Sign out",workspace:"Workspace",
+    organization:"Organization",refresh:"Refresh",loading:"Loading…"
+  };
+  messages[locale]={...(messages[locale]??{})};
+  for(const [key,label] of Object.entries(labels)){
+    if(typeof translations[label]==="string")messages[locale][key]=translations[label];
+  }
+};
