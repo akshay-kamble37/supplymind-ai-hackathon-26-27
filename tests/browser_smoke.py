@@ -122,13 +122,21 @@ def browser_flow(browser,url,tag):
             tab(page,name.strip());wait_ui(page)
             expect(page.get_by_role('heading',level=1)).to_have_text(name.strip(),timeout=15000)
             visited.append(name.strip())
-    page.set_viewport_size({'width':390,'height':844})
-    if tag=='next':page.get_by_role('button',name='Open navigation menu',exact=True).click()
-    nav(page,warehouse_group);wait_ui(page);tab(page,warehouse_tab);wait_ui(page)
-    expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
-    for selector in ('nav[aria-label="Main navigation"]','[aria-label="Section pages"]','h1:visible'):
-        box=page.locator(selector).first.bounding_box()
-        assert box and box['x']>=-3 and box['x']+box['width']<=393, f'Mobile element exceeds viewport: {selector}'
+    # Exercise narrow phones, common phones, tablet and compact desktop widths.
+    for width,height in ((320,740),(360,800),(390,844),(430,932),(768,1024),(1024,768)):
+        page.set_viewport_size({'width':width,'height':height})
+        if width==320 and tag=='next':
+            toggle=page.get_by_role('button',name='Open navigation menu',exact=True)
+            if toggle.is_visible(): toggle.click()
+        nav(page,warehouse_group);wait_ui(page);tab(page,warehouse_tab);wait_ui(page)
+        expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
+        overflow=page.evaluate('({viewport:window.innerWidth,document:document.documentElement.scrollWidth,body:document.body.scrollWidth})')
+        assert overflow['document']<=width+1 and overflow['body']<=width+1, f'{width}px viewport has horizontal document overflow: {overflow}'
+        for selector in ('header','nav[aria-label="Main navigation"]','[aria-label="Section pages"]','main','h1:visible'):
+            element=page.locator(selector).first
+            if element.is_visible():
+                box=element.bounding_box()
+                assert box and box['x']>=-3 and box['x']+box['width']<=width+3, f'{width}px viewport element exceeds viewport: {selector} {box}'
     assert not errors,errors
     assert not http_errors,http_errors
     print(f'{tag}: PASS — registration, existing-account re-login, organization, 11 groups, warehouse create/edit, stock, {len(visited)} contextual pages, mobile layout',flush=True)
