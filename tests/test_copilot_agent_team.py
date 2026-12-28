@@ -456,8 +456,6 @@ class CopilotMultiAgentTests(unittest.TestCase):
         self.assertEqual(turn2["run"]["result"]["prior_turns_used"], 1)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
     def test_checkpointed_agent_team_resumes_across_requests(self):
         started = post(
@@ -484,3 +482,7 @@ if __name__ == "__main__":
         self.assertEqual(current["result"]["execution_status"], current["status"])
         self.assertEqual(current["result"]["checkpoint_available"], True)
         self.assertEqual(len(current["result"]["agent_outputs"]), len(AGENT_ORDER))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
