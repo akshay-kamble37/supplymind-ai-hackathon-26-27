@@ -371,8 +371,8 @@ def _manager_agent_impl(state):
         ):
             selected = list(dict.fromkeys(selected))
 
-            if "validation" not in selected:
-                selected.append("validation")
+            if "governance" not in selected:
+                selected.append("governance")
 
             return {
                 "selected_agents": selected,
