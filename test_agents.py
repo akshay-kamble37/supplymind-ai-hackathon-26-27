@@ -91,7 +91,7 @@ def choose_existing_order():
 
 
 def main():
-    print_section("SUPPLYMIND SIX-AGENT TEST")
+    print_section("SUPPLYMIND NINE-AGENT TEAM TEST")
 
     show_registered_tools()
 
