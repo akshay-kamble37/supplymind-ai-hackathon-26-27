@@ -279,6 +279,7 @@ def start_agent_team_job(data: CopilotInput, ctx=Depends(org_context, scope="fun
             **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
                                           advanced["next_nodes"], advanced["complete"], data, snap),
             "native_checkpoint": advanced["checkpoint"],
+            "manual_retries": retries + (1 if run.status == "FAILED" else 0),
         }
         run.status = run.result["execution_status"]
     except Exception as exc:
@@ -300,8 +301,11 @@ def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"
         error(404, "Agent run not found")
     if run.status in ("COMPLETED", "PARTIAL", "STALE"):
         return output(run)
-    if run.status != "RUNNING" or not run.result.get("native_checkpoint"):
-        error(409, "Only a checkpointed running agent job can be resumed")
+    if run.status not in ("RUNNING", "FAILED") or not run.result.get("native_checkpoint"):
+        error(409, "Only a checkpointed running or retryable agent job can be resumed")
+    retries = int(run.result.get("manual_retries", 0))
+    if run.status == "FAILED" and retries >= 2:
+        error(409, "Manual retry limit reached")
     member = s.scalar(select(Membership).where(Membership.org_id == oid, Membership.user_id == run.user_id))
     original = s.get(User, run.user_id)
     if not original or not member or member.role not in PLAN:
