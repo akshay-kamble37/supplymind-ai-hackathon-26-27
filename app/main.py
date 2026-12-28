@@ -216,7 +216,14 @@ def audit(s,ctx,action,detail):
   s.add(DomainEvent(id=event_id,org_id=ctx[1].org_id,actor_id=ctx[0].id,event_type=action,payload=detail))
   # Store a privacy-minimized event envelope in the same transaction.
   s.add(IntegrationOutbox(org_id=ctx[1].org_id,event_type=action,destination='n8n',payload={'event_id':event_id,'organization_id':ctx[1].org_id,'event_type':action,'occurred_at':now()},idempotency_key='domain-event:'+event_id,status='PENDING',attempts=0,next_attempt_at=now(),created_at=now()))
-def output(obj): return {c.name:getattr(obj,c.name) for c in obj.__table__.columns}
+def output(obj):
+ values={column.name:getattr(obj,column.name) for column in obj.__table__.columns}
+ if obj.__table__.name=='agent_runs' and isinstance(values.get('result'),dict):
+  result=dict(values['result'])
+  checkpoint=result.pop('native_checkpoint',None)
+  result['checkpoint_available']=bool(checkpoint)
+  values['result']=result
+ return values
 class Schema(BaseModel): model_config=ConfigDict(extra='forbid')
 class Register(Schema):
  email:str=Field(max_length=254); name:str=Field(min_length=1,max_length=120); password:str=Field(min_length=12,max_length=128)
