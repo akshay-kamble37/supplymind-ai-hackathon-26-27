@@ -372,7 +372,7 @@ async function api(path: string, data?: unknown) {
         cache: "no-store",
         body: write ? JSON.stringify(data) : undefined,
       },
-      /copilot|integrated-planning|digital-simulations|portfolio|knowledge|action-tools/.test(
+      /copilot|integrated-planning|digital-simulations|portfolio|knowledge|action-tools|localization/.test(
         path,
       )
         ? 90000
