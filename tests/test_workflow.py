@@ -884,3 +884,26 @@ def test_n8n_outbox_waits_for_signed_completion_callback(setup,monkeypatch):
   assert outbox.accept_callback(s,{'outbox_id':outbox_id,'execution_id':'exec-123','status':'success'})['status']=='DELIVERED'
   with pytest.raises(ValueError):
    outbox.accept_callback(s,{'outbox_id':outbox_id,'execution_id':'wrong','status':'failure'})
+
+def test_every_registered_read_tool_executes_and_satisfies_its_output_contract(setup):
+    from app.main import tool_snapshot
+    from app.tools import REGISTRY, run_read_tool
+    from app.tool_contracts import OUTPUT_MODELS
+    a, f, outsider, root, order = setup
+    snapshot_data = tool_snapshot(
+        __import__('app.db', fromlist=['Session']).Session(),
+        root.split('/')[2],
+        order,
+    )
+    assert set(REGISTRY) == set(OUTPUT_MODELS)
+    assert len(REGISTRY) >= 30
+    for name in sorted(REGISTRY):
+        with pytest.raises(Exception) if False else _null_context():
+            result = run_read_tool(name, snapshot_data)
+            assert isinstance(result, dict), name
+            OUTPUT_MODELS[name].model_validate(result)
+
+
+class _null_context:
+    def __enter__(self): return self
+    def __exit__(self, *args): return False
