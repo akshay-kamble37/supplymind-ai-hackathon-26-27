@@ -271,7 +271,7 @@ summary:focus-visible {
 /* Responsive operations shell; primary navigation is intentionally limited to business areas. */
 :root {
   --ink: #192b3b;
-  --sub: #637687;
+  --sub: #536575;
   --line: #dce5ea;
   --teal: #08766c;
   --bg: #f3f6f8;
@@ -287,6 +287,11 @@ header {
   z-index: 5;
   padding: 16px 28px;
   min-height: 66px;
+}
+header a {
+  color: #c7dedf;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 main {
   max-width: none;
