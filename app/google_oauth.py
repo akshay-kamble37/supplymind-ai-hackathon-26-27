@@ -160,5 +160,5 @@ def google_callback(request: Request, code: str = "", state: str = "", error_cod
         s.add(AuthIdentity(user_id=account.id, provider="google", subject=subject))
         s.flush()
 
-    login_cookie(s, account, response)
+    login_cookie(s, account, response, same_site='lax')
     return response
