@@ -27,6 +27,7 @@ def integration_status() -> dict[str, dict[str, Any]]:
         "exotel": (("EXOTEL_API_KEY", "EXOTEL_API_TOKEN", "EXOTEL_ACCOUNT_SID", "EXOTEL_CALLER_ID"), "ENABLE_EXOTEL"),
         "langfuse": (("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"), "ENABLE_LANGFUSE"),
     }
+    requirements["google_oidc"] = (("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_REDIRECT_URI"), "ENABLE_GOOGLE_OIDC")
     result = {}
     for name, (secrets, flag) in requirements.items():
         configured = all(bool(os.getenv(secret)) for secret in secrets)
