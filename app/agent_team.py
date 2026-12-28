@@ -984,3 +984,41 @@ def run_agent_team(message, snapshot, workflow="auto"):
     except Exception:
         pass
     return result
+
+
+def run_agent_team_checkpointed(message, snapshot, workflow, run_id, checkpoint=None):
+    """Advance one specialist node and export a bounded native LangGraph checkpoint.
+
+    The caller persists the checkpoint in the tenant-scoped AgentRun row after
+    every request. A later request resumes from the last completed graph node.
+    """
+    from .graph_checkpoint import JobSaver
+    if workflow != "auto" and workflow not in WORKFLOW_AGENTS:
+        raise ValueError(f"Unsupported workflow: {workflow}")
+    saver = JobSaver(run_id, checkpoint)
+    graph = build_agent_team().compile(
+        checkpointer=saver,
+        interrupt_after=AGENT_ORDER,
+    )
+    config = {**saver.config(), "recursion_limit": 20}
+    initial = None
+    if checkpoint is None:
+        initial = {
+            "message": message,
+            "workflow": workflow,
+            "snapshot": snapshot,
+            "selected_agents": [],
+            "selection_mode": "",
+            "events": [],
+            "agent_outputs": {},
+            "final_report": {},
+        }
+    graph.invoke(initial, config=config)
+    current = graph.get_state(config)
+    values = dict(current.values)
+    return {
+        "state": values,
+        "checkpoint": saver.export(),
+        "next_nodes": list(current.next or ()),
+        "complete": not bool(current.next),
+    }
