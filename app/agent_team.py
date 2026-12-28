@@ -6,11 +6,11 @@ Specialists:
 1. Inventory
 2. Procurement
 3. Logistics
-4. Optimization
-5. Risk
-6. Validation
-7. Demand Forecasting
-8. Finance
+4. Disruption Intelligence
+5. Optimization
+6. Resilience Scenarios
+7. Finance
+8. Governance
 
 The manager plus these eight specialists form the nine-agent team.
 
@@ -103,8 +103,8 @@ AGENT_CONFIG = {
     },
 
     "simulation": {
-        "name": "Digital Twin and Simulation Agent",
-        "purpose": "Evaluate isolated supplier-failure, demand-surge and recovery scenarios using recorded operational data without mutating business records.",
+        "name": "Resilience Scenario Specialist",
+        "purpose": "Evaluate bounded supplier-failure, demand-surge and recovery scenarios using recorded operational data without mutating business records. This is an internal analysis capability, not a standalone Digital Twin product feature.",
         "tools": [
             "simulate_supplier_failure",
             "simulate_demand_surge",
