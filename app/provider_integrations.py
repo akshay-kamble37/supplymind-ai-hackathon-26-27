@@ -124,18 +124,42 @@ def verify_n8n_signature(raw_body: bytes, signature: str, secret: str) -> bool:
     return hmac.compare_digest(expected, signature or "")
 
 
+SARVAM_TRANSLATION_LANGUAGES = {
+    "as-IN", "bn-IN", "brx-IN", "doi-IN", "en-IN", "gu-IN", "hi-IN",
+    "kn-IN", "ks-IN", "kok-IN", "mai-IN", "ml-IN", "mni-IN", "mr-IN",
+    "ne-IN", "od-IN", "pa-IN", "sa-IN", "sat-IN", "sd-IN", "ta-IN",
+    "te-IN", "ur-IN",
+}
+
+
 def sarvam_translate(text: str, source_language: str, target_language: str,
                     approved: bool = False) -> dict:
-    """Translate user-approved text through Sarvam Mayura v1."""
+    """Translate explicitly approved text across all 23 Indian/English locales."""
     if not approved or os.getenv("ENABLE_SARVAM", "false").lower() != "true":
         raise RuntimeError("Translation requires explicit approval and ENABLE_SARVAM")
     key = os.getenv("SARVAM_API_KEY", "")
     if not key:
         raise RuntimeError("SARVAM_API_KEY is not configured")
-    if not text or len(text) > 10_000:
-        raise ValueError("Text must contain 1 to 10000 characters")
-    payload = {"input": text, "source_language_code": source_language,
-               "target_language_code": target_language, "model": "mayura:v1"}
+    if not text or len(text) > 2_000:
+        raise ValueError("Text must contain 1 to 2000 characters")
+    if source_language not in SARVAM_TRANSLATION_LANGUAGES or target_language not in SARVAM_TRANSLATION_LANGUAGES:
+        raise ValueError("Unsupported Sarvam translation language code")
+    model = os.getenv("SARVAM_TRANSLATION_MODEL", "sarvam-translate:v1")
+    if model not in {"sarvam-translate:v1", "mayura:v1"}:
+        raise ValueError("Unsupported Sarvam translation model")
+    if model == "mayura:v1":
+        mayura = {"en-IN", "bn-IN", "gu-IN", "hi-IN", "kn-IN", "ml-IN",
+                  "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"}
+        if source_language not in mayura or target_language not in mayura:
+            raise ValueError("Mayura does not support the selected language pair; use sarvam-translate:v1")
+    payload = {
+        "input": text,
+        "source_language_code": source_language,
+        "target_language_code": target_language,
+        "model": model,
+        "mode": "formal",
+        "numerals_format": "international",
+    }
     return _post("https://api.sarvam.ai/translate", payload,
                  {"api-subscription-key": key})
 
