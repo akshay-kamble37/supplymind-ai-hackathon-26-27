@@ -94,7 +94,7 @@ def test_nine_agent_team_has_registered_read_tools():
         for config in AGENT_CONFIG.values()
         for tool_name in config["tools"]
     )
-    assert {"demand", "finance"}.issubset(WORKFLOW_AGENTS["recovery"])
+    assert {"disruption", "simulation", "finance", "governance"}.issubset(WORKFLOW_AGENTS["recovery"])
     assert "governance" in WORKFLOW_AGENTS["inventory"]
     assert "finance" in WORKFLOW_AGENTS["procurement"]
     assert "disruption" in WORKFLOW_AGENTS["resilience"]
