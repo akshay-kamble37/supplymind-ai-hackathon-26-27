@@ -910,3 +910,23 @@ def test_every_registered_read_tool_executes_and_satisfies_its_output_contract(s
             result = run_read_tool(name, snapshot_data)
             assert isinstance(result, dict), name
             OUTPUT_MODELS[name].model_validate(result)
+
+def test_ui_catalog_translation_requires_consent_and_uses_fixed_labels(setup,monkeypatch):
+    from app import localization
+    a, f, outsider, root, order = setup
+    localization._CACHE.pop("brx", None)
+    calls = []
+    def fake_translate(text, source, target, approved=False):
+        calls.append((source, target, approved))
+        return {"translated_text": "\\n".join(line + " (draft)" for line in text.splitlines())}
+    monkeypatch.setattr(localization, "sarvam_translate", fake_translate)
+    post(a, root + "/localization/ui-catalog", {
+        "locale": "brx", "allow_external_processing": False,
+    }, 400)
+    result = post(a, root + "/localization/ui-catalog", {
+        "locale": "brx", "allow_external_processing": True,
+    })
+    assert result["locale"] == "brx"
+    assert result["translated_labels"] == len(localization.UI_LABELS)
+    assert result["translations"]["Overview"].endswith("(draft)")
+    assert calls and all(call == ("en-IN", "brx-IN", True) for call in calls)
