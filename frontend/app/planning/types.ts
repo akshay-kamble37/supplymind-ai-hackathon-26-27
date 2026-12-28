@@ -18,7 +18,9 @@ export type AgentKey =
   | "logistics"
   | "optimization"
   | "risk"
-  | "validation";
+  | "validation"
+  | "demand"
+  | "finance";
 
 export const AGENT_KEYS: AgentKey[] = [
   "inventory",
@@ -27,6 +29,8 @@ export const AGENT_KEYS: AgentKey[] = [
   "optimization",
   "risk",
   "validation",
+  "demand",
+  "finance",
 ];
 
 export const AGENT_DISPLAY_NAMES: Record<AgentKey, string> = {
@@ -36,6 +40,8 @@ export const AGENT_DISPLAY_NAMES: Record<AgentKey, string> = {
   optimization: "Optimization Agent",
   risk: "Risk Agent",
   validation: "Validation Agent",
+  demand: "Demand Forecasting Agent",
+  finance: "Finance Agent",
 };
 
 export const WORKFLOW_OPTIONS: Array<{
@@ -51,7 +57,7 @@ export const WORKFLOW_OPTIONS: Array<{
   {
     value: "recovery",
     label: "Recovery",
-    description: "Full six-agent recovery analysis. Required before requesting plan approval.",
+    description: "Full nine-role recovery analysis. Required before requesting plan approval.",
   },
   {
     value: "inventory",
@@ -71,7 +77,7 @@ export const WORKFLOW_OPTIONS: Array<{
   {
     value: "resilience",
     label: "Resilience",
-    description: "Full six-agent disruption assessment and recovery readiness review.",
+    description: "Full nine-role disruption assessment and recovery readiness review.",
   },
   {
     value: "governance",
