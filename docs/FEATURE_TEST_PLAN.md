@@ -136,3 +136,36 @@ XLSX export are not yet part of this implementation.
       storing prompt, transcript, audio or response content.
 - [ ] Keep production mode disabled until security review, provider live tests,
       browser checks and PostgreSQL migration/test gates are green.
+
+## New implementation acceptance cases (added; run during the verification phase)
+
+### Full registered tool contract sweep
+
+- Seed one disposable tenant and order.
+- Invoke every `REGISTRY` read tool through `run_read_tool`; validate each returned object with its matching `OUTPUT_MODELS` schema.
+- Confirm all 50 original mandatory tool names resolve to either a read-only registry entry or an explicitly governed action handler.
+- For each action, validate strict input schema, role matrix, tenant ownership, demo-only restrictions, approval state, idempotency and audit behavior. Never enable external purchase, payment or carrier commitments during the sweep.
+
+### Durable model-assisted agent checkpoints
+
+- Start `POST /api/v1/organizations/{org_id}/agent-team/jobs`; expect a tenant-scoped AgentRun and a server-only native LangGraph checkpoint.
+- Call `POST /api/v1/organizations/{org_id}/agent-runs/{run_id}/resume` until the report node completes. Each call advances one specialist/report node and commits a checkpoint.
+- Confirm checkpoint data is not returned by the API serializer, while `checkpoint_available`, completed specialists, trace references and progress remain visible.
+- Change any source business record between steps; the run must become `STALE` rather than combining old and new evidence.
+- Revoke the original requester's planning role or verified-email status (when enforced); resume must stop.
+- Force a transient node failure; only the last persisted checkpoint may be resumed, with no more than two manual retries.
+- Confirm approval creation uses the base business snapshot fingerprint and requires all recovery evidence tools to have completed.
+
+### Google OpenID Connect
+
+- Configure `ENABLE_GOOGLE_OIDC=true`, Google client ID/secret, and the exact HTTPS callback URI; apply Alembic revision `0019_google_identity`.
+- Verify state, S256 PKCE, nonce, RS256 signature, issuer, audience, expiry and verified-email requirements.
+- Verify an existing verified-email account is linked to one Google subject and that a subject cannot link to multiple SupplyMind accounts.
+- Verify the session cookie is HttpOnly, Secure in hosted mode, and SameSite=Lax only for the federated callback; local login remains SameSite=Strict.
+- Verify no access/refresh token or OAuth secret is persisted or logged.
+
+### 23-language translation API
+
+- With explicit external-processing consent and Sarvam enabled, exercise `sarvam-translate:v1` across every locale code in `SARVAM_TRANSLATION_LANGUAGES`, including Bodo, Kashmiri, Manipuri and Santali.
+- Confirm the application's Odia `or-IN` maps to Sarvam text-translation `od-IN`, unsupported pairs are rejected, and text limits are enforced.
+- Native-speaker review of translated copy and complete static UI label coverage remain separate sign-off tasks.
