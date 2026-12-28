@@ -153,7 +153,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
             ("Compare supplier quotes", ["procurement", "governance"]),
             ("Check delivery carrier shipment", ["logistics", "governance"]),
             ("Optimize best plan for minimum cost", ["optimization", "finance", "governance"]),
-            ("Simulate supplier failure scenario", ["disruption", "simulation", "governance"]),
+            ("Simulate supplier failure scenario", ["procurement", "disruption", "simulation", "governance"]),
             ("Validate budget policy constraints", ["governance", "finance"]),
             ("Build a recovery plan for this order", AGENT_ORDER),
             ("Help me review this order", AGENT_ORDER),
