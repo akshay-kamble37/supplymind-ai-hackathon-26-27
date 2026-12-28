@@ -1950,30 +1950,7 @@ footer {
   }
 }
 
-/* Keep the scrollable primary navigation's own box inside narrow viewports. */
-@media (max-width: 640px) {
-  .ie-primary-nav-wrap {
-    width: 100%;
-    max-width: 100vw;
-    min-width: 0;
-    overflow-x: clip;
-  }
-
-  .ie-primary-nav-inner {
-    width: 100%;
-    max-width: 100vw;
-    min-width: 0;
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .ie-primary-nav {
-    width: calc(100vw - 32px);
-    max-width: calc(100vw - 32px);
-    min-width: 0;
-  }
-}
-
+/* Keep the expandable primary navigation inside narrow viewports. */
 @media (max-width: 640px) {
   .ie-primary-nav-wrap {
     display: block;
@@ -1981,12 +1958,17 @@ footer {
     position: relative;
     left: 0;
     right: auto;
+    width: 100%;
+    max-width: 100vw;
+    min-width: 0;
+    overflow-x: clip;
   }
 
   .ie-primary-nav-inner {
     display: block;
     width: calc(100vw - 32px);
     max-width: calc(100vw - 32px);
+    min-width: 0;
     margin-left: 16px;
     margin-right: 16px;
     padding-left: 0;
