@@ -547,7 +547,7 @@ from . import action_gateway
 
 from . import workflow_jobs,extended_seed
 
-from . import account_recovery,google_oauth
+from . import account_recovery,google_oauth,localization
 
 from . import management
 
