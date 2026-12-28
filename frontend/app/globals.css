@@ -442,22 +442,35 @@ textarea {
 
 /* Primary Horizontal Workspace Bar */
 .ie-primary-nav-wrap {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   background: var(--ie-paper);
   border-bottom: 1px solid var(--ie-rule);
 }
 
 .ie-primary-nav-inner {
+  width: 100%;
+  min-width: 0;
   max-width: var(--ie-max);
   margin: 0 auto;
   padding: 0 clamp(16px, 2.5vw, 32px);
+  box-sizing: border-box;
 }
 
 .ie-primary-nav {
   display: flex;
   align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   gap: 2px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
+  overscroll-behavior-x: contain;
 }
 
 .ie-primary-nav button {
