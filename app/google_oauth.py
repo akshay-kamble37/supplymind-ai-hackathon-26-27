@@ -36,8 +36,9 @@ def settings():
     parsed = urllib.parse.urlsplit(redirect_uri)
     if parsed.scheme not in ({"https"} if HOSTED or PROD else {"https", "http"}):
         error(503, "Google sign-in redirect URI must use HTTPS")
-    if not parsed.netloc or parsed.username or parsed.password or parsed.fragment:
-        error(503, "Google sign-in redirect URI is invalid")
+    if (not parsed.netloc or parsed.username or parsed.password or parsed.fragment
+            or parsed.query or parsed.path != "/api/v1/auth/google/callback"):
+        error(503, "Google sign-in redirect URI must target the registered callback path")
     return client_id, client_secret, redirect_uri
 
 
@@ -121,7 +122,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error_cod
     cookie = request.cookies.get(STATE_COOKIE, "")
     response.delete_cookie(STATE_COOKIE, path="/api/v1/auth/google", secure=secure_cookie(), httponly=True, samesite="lax")
     try:
-        if error_code or not code or not state or "." not in cookie:
+        if error_code or not code or len(code) > 4096 or not state or len(state) > 256 or "." not in cookie:
             raise ValueError("Google authorization was not completed")
         expected_state, nonce = cookie.split(".", 1)
         if not secrets.compare_digest(state, expected_state):
