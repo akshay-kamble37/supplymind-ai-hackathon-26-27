@@ -206,7 +206,7 @@ def _execute_agent_team(
     return result, execution_status
 
 
-def _checkpointed_agent_result(state, checkpoint, next_nodes, complete, data, snap):
+def _checkpointed_agent_result(state, checkpoint, next_nodes, complete, data, snap, base_fingerprint):
     events = state.get("events", [])
     outputs = state.get("agent_outputs", {})
     completed_events = [event for event in events if event.get("status") == "COMPLETED"]
@@ -231,7 +231,8 @@ def _checkpointed_agent_result(state, checkpoint, next_nodes, complete, data, sn
         "failed_tools": list(dict.fromkeys(event["tool"] for event in failed_events)),
         "final_report": state.get("final_report", {}) if complete else {},
         "next_nodes": next_nodes,
-        "snapshot_fingerprint": fingerprint(snap),
+        "snapshot_fingerprint": base_fingerprint,
+        "analysis_fingerprint": fingerprint(snap),
         "external_commitments": False,
         "external_commitment_status": "NONE_EXECUTED",
         "checkpoint_mode": "native_langgraph_json",
@@ -263,11 +264,13 @@ def start_agent_team_job(data: CopilotInput, ctx=Depends(org_context, scope="fun
     lock_org(s, oid)
     owned(s, Order, data.order_id, oid)
     snap = tool_snapshot(s, oid, data.order_id)
+    base_fingerprint = fingerprint(snapshot(s, oid, data.order_id))
     run = AgentRun(
         org_id=oid, order_id=data.order_id, user_id=ctx[0].id,
         request=data.message, locale=data.locale, status="RUNNING",
         result={"mode": "checkpointed_multi_agent_langgraph", "workflow": data.workflow,
-                "snapshot_fingerprint": fingerprint(snap), "native_checkpoint": None,
+                "snapshot_fingerprint": base_fingerprint,
+                "analysis_fingerprint": fingerprint(snap), "native_checkpoint": None,
                 "next_nodes": [], "external_commitments": False},
     )
     s.add(run)
@@ -277,7 +280,7 @@ def start_agent_team_job(data: CopilotInput, ctx=Depends(org_context, scope="fun
         advanced = run_agent_team_checkpointed(data.message, snap, data.workflow, run.id)
         run.result = {
             **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
-                                          advanced["next_nodes"], advanced["complete"], data, snap),
+                                          advanced["next_nodes"], advanced["complete"], data, snap, base_fingerprint),
             "native_checkpoint": advanced["checkpoint"],
             "manual_retries": 0,
         }
@@ -314,7 +317,7 @@ def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"
         run.result = {**run.result, "execution_status": "STALE", "message": "Original requester no longer has planning permission."}
         return output(run)
     snap = tool_snapshot(s, oid, run.order_id)
-    if run.result.get("snapshot_fingerprint") != fingerprint(snap):
+    if run.result.get("analysis_fingerprint") != fingerprint(snap):
         run.status = "STALE"
         run.result = {**run.result, "execution_status": "STALE", "message": "Business records changed; start a fresh analysis."}
         return output(run)
@@ -328,7 +331,7 @@ def resume_agent_team_job(run_id: str, ctx=Depends(org_context, scope="function"
         )
         run.result = {
             **_checkpointed_agent_result(advanced["state"], advanced["checkpoint"],
-                                          advanced["next_nodes"], advanced["complete"], data, snap),
+                                          advanced["next_nodes"], advanced["complete"], data, snap, fingerprint(snapshot(s, oid, run.order_id))),
             "native_checkpoint": advanced["checkpoint"],
             "manual_retries": retries + (1 if run.status == "FAILED" else 0),
         }
