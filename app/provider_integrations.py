@@ -133,7 +133,7 @@ SARVAM_TRANSLATION_LANGUAGES = {
 
 
 def sarvam_translate(text: str, source_language: str, target_language: str,
-                    approved: bool = False) -> dict:
+                    approved: bool = False, model: str | None = None) -> dict:
     """Translate explicitly approved text across all 23 Indian/English locales."""
     if not approved or os.getenv("ENABLE_SARVAM", "false").lower() != "true":
         raise RuntimeError("Translation requires explicit approval and ENABLE_SARVAM")
@@ -147,7 +147,7 @@ def sarvam_translate(text: str, source_language: str, target_language: str,
     target_language = "od-IN" if target_language == "or-IN" else target_language
     if source_language not in SARVAM_TRANSLATION_LANGUAGES or target_language not in SARVAM_TRANSLATION_LANGUAGES:
         raise ValueError("Unsupported Sarvam translation language code")
-    model = os.getenv("SARVAM_TRANSLATION_MODEL", "sarvam-translate:v1")
+    model = model or os.getenv("SARVAM_TRANSLATION_MODEL", "sarvam-translate:v1")
     if model not in {"sarvam-translate:v1", "mayura:v1"}:
         raise ValueError("Unsupported Sarvam translation model")
     if model == "mayura:v1":
