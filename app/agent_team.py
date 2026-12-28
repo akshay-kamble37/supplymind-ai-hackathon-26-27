@@ -38,11 +38,11 @@ AGENT_ORDER = [
     "inventory",
     "procurement",
     "logistics",
+    "disruption",
     "optimization",
-    "risk",
-    "validation",
-    "demand",
+    "simulation",
     "finance",
+    "governance",
 ]
 
 AGENT_CONFIG = {
@@ -90,33 +90,37 @@ AGENT_CONFIG = {
         ],
     },
 
-    "risk": {
-        "name": "Risk and Simulation Agent",
-        "purpose": "Analyze disruptions and alternative scenarios.",
+    "disruption": {
+        "name": "Disruption Intelligence Agent",
+        "purpose": "Detect operational disruptions, identify affected orders and explain evidence-backed impacts and recovery candidates.",
         "tools": [
             "detect_disruption",
             "analyze_root_cause",
-            "simulate_supplier_failure",
-            "simulate_demand_surge",
+            "get_affected_orders",
+            "calculate_disruption_impact",
+            "generate_recovery_plans",
         ],
     },
 
-    "validation": {
-        "name": "Validation Agent",
-        "purpose": "Independently validate budget, constraints and business policies before recommendations are presented for approval.",
+    "simulation": {
+        "name": "Digital Twin and Simulation Agent",
+        "purpose": "Evaluate isolated supplier-failure, demand-surge and recovery scenarios using recorded operational data without mutating business records.",
+        "tools": [
+            "simulate_supplier_failure",
+            "simulate_demand_surge",
+            "simulate_recovery_plan",
+            "compare_simulation_results",
+            "calculate_performance_metrics",
+        ],
+    },
+
+    "governance": {
+        "name": "Governance and Execution Agent",
+        "purpose": "Validate organization policy, budget and constraints; state-changing operations remain subject to backend permissions and separate human approval.",
         "tools": [
             "validate_budget",
             "validate_constraints",
             "validate_business_policy",
-        ],
-    },
-
-    "demand": {
-        "name": "Demand Forecasting Agent",
-        "purpose": "Analyze persisted SKU sales observations, demand forecasts, forecast backtests and replenishment policy evidence. Never invent missing history.",
-        "tools": [
-            "forecast_sku_demand",
-            "calculate_inventory_policy",
         ],
     },
 
@@ -143,8 +147,7 @@ WORKFLOW_AGENTS = {
 
     "inventory": [
         "inventory",
-        "demand",
-        "validation",
+        "governance",
     ],
 
     "procurement": [
@@ -152,7 +155,7 @@ WORKFLOW_AGENTS = {
         "procurement",
         "optimization",
         "finance",
-        "validation",
+        "governance",
     ],
 
     "logistics": [
@@ -170,10 +173,10 @@ WORKFLOW_AGENTS = {
     "simulation": [
         "inventory",
         "optimization",
-        "risk",
-        "demand",
+        "disruption",
+        "simulation",
         "finance",
-        "validation",
+        "governance",
     ],
 }
 
@@ -285,17 +288,17 @@ def fallback_agent_selection(message):
         "optimization": [
             "optimize", "minimum cost", "best plan",
         ],
-        "risk": [
-            "risk", "failure", "disruption", "scenario", "simulate", "what if",
-            "जोखिम", "धोका", "परिदृश्य", "अनुकरण",
+        "disruption": [
+            "disruption", "incident", "supplier delay", "shortage", "failure",
+            "व्यत्यय", "विलंब", "अडथळा",
         ],
-        "validation": [
+        "simulation": [
+            "simulate", "scenario", "what if", "supplier outage", "demand surge",
+            "परिदृश्य", "अनुकरण", "मागणी वाढ",
+        ],
+        "governance": [
             "budget", "validate", "policy", "constraint", "approval",
             "मंजूरी", "मान्यता",
-        ],
-        "demand": [
-            "forecast", "demand", "sales history", "reorder", "replenishment",
-            "मागणी", "विक्री", "पूर्वानुमान",
         ],
         "finance": [
             "cost", "budget", "penalty", "savings", "financial", "expenditure",
@@ -310,8 +313,8 @@ def fallback_agent_selection(message):
     if not selected:
         return AGENT_ORDER.copy()
 
-    if "validation" not in selected:
-        selected.append("validation")
+    if "governance" not in selected:
+        selected.append("governance")
 
     return selected
 
@@ -341,7 +344,7 @@ def _manager_agent_impl(state):
 
         Allowed agents:
         inventory, procurement, logistics,
-        optimization, risk, validation, demand, finance.
+        optimization, disruption, simulation, finance, governance.
 
         Return JSON only:
         {"agents": ["inventory", "procurement"]}
