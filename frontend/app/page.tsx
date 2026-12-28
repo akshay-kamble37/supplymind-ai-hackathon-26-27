@@ -4112,7 +4112,7 @@ export default function Home() {
       {!me ? (
         <ApplicationHeader
           brandTitle="SupplyMind AI"
-          brandSubtitle="Operations console"
+          brandSubtitle={ui(locale, "Operations console")}
           locales={locales}
           locale={locale}
           onLocaleChange={setLocale}
@@ -4123,7 +4123,7 @@ export default function Home() {
         <div className="ie-shell-header">
           <ApplicationHeader
             brandTitle="SupplyMind AI"
-            brandSubtitle="Operations console"
+            brandSubtitle={ui(locale, "Operations console")}
             locales={locales}
             locale={locale}
             onLocaleChange={setLocale}
