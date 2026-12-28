@@ -172,8 +172,8 @@ WORKFLOW_AGENTS = {
 
     "simulation": [
         "inventory",
-        "optimization",
         "disruption",
+        "optimization",
         "simulation",
         "finance",
         "governance",
