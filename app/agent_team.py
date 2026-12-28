@@ -9,6 +9,10 @@ Specialists:
 4. Optimization
 5. Risk
 6. Validation
+7. Demand Forecasting
+8. Finance
+
+The manager plus these eight specialists form the nine-agent team.
 
 All agents use existing read-only business tools.
 No agent directly writes to business tables or executes purchases.
@@ -37,6 +41,8 @@ AGENT_ORDER = [
     "optimization",
     "risk",
     "validation",
+    "demand",
+    "finance",
 ]
 
 AGENT_CONFIG = {
@@ -97,11 +103,32 @@ AGENT_CONFIG = {
 
     "validation": {
         "name": "Validation Agent",
-        "purpose": "Validate budget, constraints and business policies.",
+        "purpose": "Independently validate budget, constraints and business policies before recommendations are presented for approval.",
         "tools": [
             "validate_budget",
             "validate_constraints",
             "validate_business_policy",
+        ],
+    },
+
+    "demand": {
+        "name": "Demand Forecasting Agent",
+        "purpose": "Analyze persisted SKU sales observations, demand forecasts, forecast backtests and replenishment policy evidence. Never invent missing history.",
+        "tools": [
+            "forecast_sku_demand",
+            "calculate_inventory_policy",
+        ],
+    },
+
+    "finance": {
+        "name": "Finance Agent",
+        "purpose": "Evaluate recorded procurement and transportation costs, configured penalty scenarios, comparable scenario savings and remaining budget. Distinguish estimates from actual committed expenditure.",
+        "tools": [
+            "calculate_procurement_cost",
+            "calculate_transportation_cost",
+            "calculate_penalty_cost",
+            "calculate_cost_savings",
+            "validate_budget",
         ],
     },
 }
@@ -116,6 +143,7 @@ WORKFLOW_AGENTS = {
 
     "inventory": [
         "inventory",
+        "demand",
         "validation",
     ],
 
@@ -123,11 +151,13 @@ WORKFLOW_AGENTS = {
         "inventory",
         "procurement",
         "optimization",
+        "finance",
         "validation",
     ],
 
     "logistics": [
         "logistics",
+        "finance",
         "validation",
     ],
 
@@ -141,6 +171,8 @@ WORKFLOW_AGENTS = {
         "inventory",
         "optimization",
         "risk",
+        "demand",
+        "finance",
         "validation",
     ],
 }
@@ -261,6 +293,14 @@ def fallback_agent_selection(message):
             "budget", "validate", "policy", "constraint", "approval",
             "मंजूरी", "मान्यता",
         ],
+        "demand": [
+            "forecast", "demand", "sales history", "reorder", "replenishment",
+            "मागणी", "विक्री", "पूर्वानुमान",
+        ],
+        "finance": [
+            "cost", "budget", "penalty", "savings", "financial", "expenditure",
+            "खर्च", "बजेट", "बचत", "आर्थिक",
+        ],
     }
 
     for agent, words in keywords.items():
@@ -301,7 +341,7 @@ def _manager_agent_impl(state):
 
         Allowed agents:
         inventory, procurement, logistics,
-        optimization, risk, validation.
+        optimization, risk, validation, demand, finance.
 
         Return JSON only:
         {"agents": ["inventory", "procurement"]}
