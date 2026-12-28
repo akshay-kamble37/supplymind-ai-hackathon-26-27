@@ -836,7 +836,7 @@ def report_agent(state):
 # 9. BUILD LANGGRAPH
 # --------------------------------------------------
 
-def build_agent_team():
+def build_agent_team(checkpointer=None, interrupt_after=None):
 
     graph = StateGraph(TeamState)
 
@@ -864,7 +864,7 @@ def build_agent_team():
 
     graph.add_edge("report", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer, interrupt_after=interrupt_after)
 
 
 # --------------------------------------------------
@@ -996,7 +996,7 @@ def run_agent_team_checkpointed(message, snapshot, workflow, run_id, checkpoint=
     if workflow != "auto" and workflow not in WORKFLOW_AGENTS:
         raise ValueError(f"Unsupported workflow: {workflow}")
     saver = JobSaver(run_id, checkpoint)
-    graph = build_agent_team().compile(
+    graph = build_agent_team(
         checkpointer=saver,
         interrupt_after=AGENT_ORDER,
     )
