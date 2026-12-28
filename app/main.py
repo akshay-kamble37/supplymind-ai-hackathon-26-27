@@ -98,7 +98,7 @@ async def security(request,call_next):
  # Limit expensive business operations before entering the tenant transaction.
  if request.method=='POST' and request.url.path.startswith('/api/v1/organizations/'):
   route=request.url.path.split('/')[5:]
-  heavy=bool(route and route[0] in {'copilot','agent-team','integrated-planning','integrated-plans','portfolio','digital-simulations','knowledge','tools','action-tools','conversations','workflow-jobs','intelligence'})
+  heavy=bool(route and route[0] in {'copilot','agent-team','integrated-planning','integrated-plans','portfolio','digital-simulations','knowledge','tools','action-tools','conversations','workflow-jobs','intelligence','localization'})
   identity=request.cookies.get(COOKIE,'')
   if identity:
    try:
