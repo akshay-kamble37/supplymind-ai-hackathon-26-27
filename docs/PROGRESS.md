@@ -294,3 +294,9 @@ This is an implementation audit, not a declaration that every original acceptanc
 - Added a maximum of two manual retries for failed runs that have a prior durable checkpoint. Checkpoint payloads remain server-side and are removed from API serialization; the client receives only checkpoint availability and progress metadata.
 - Connected the Next.js Planning Assistant to the checkpointed API and added acceptance coverage for a complete multi-request run. The previous synchronous `/copilot` and `/agent-team` APIs remain for compatibility.
 - Added a read-tool acceptance test that invokes every registered read-only tool against a seeded tenant snapshot and validates each result against its Pydantic output contract. This test and the new agent checkpoint test were added but intentionally not run in this implementation-only pass.
+
+## Localization implementation update
+
+- Updated the Sarvam translation adapter to default to `sarvam-translate:v1`, which supports English plus all 22 scheduled Indian languages in formal mode; Mayura remains selectable for its smaller conversational-language subset. Language codes are validated, text input is bounded to the provider's 2,000-character limit, and the application's Odia `or-IN` locale is mapped to the text-translation API's `od-IN` code.
+- Added adapter acceptance coverage for an extended locale (Bodo) and documented model coverage. This enables explicit-consent translation requests across all 23 locales.
+- Static frontend UI dictionaries and native-speaker-reviewed copy are still incomplete. The translation API capability is not a claim that every frontend label is automatically localized; the remaining UI catalogue and native-language review stay on the implementation/verification list.
