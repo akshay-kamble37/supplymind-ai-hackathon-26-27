@@ -276,3 +276,7 @@ node, and final manager reporting, in addition to the top-level agent trace,
 LLM request spans and individual business-tool spans. Inputs/outputs contain
 only routing metadata, counts and status; user prompts, transcripts and
 business record contents are excluded from Langfuse.
+
+### On-demand frontend UI localization
+
+The Next.js account/workspace header exposes an admin/manager action to translate the fixed UI label catalogue into the selected locale. It calls `POST /api/v1/organizations/{org_id}/localization/ui-catalog` with explicit external-processing consent. The endpoint sends only the allowlisted static UI labels—not organization records, orders, supplier data, or conversations—to Sarvam Translate, batches labels with stable markers, caches results server-side and the browser caches the returned label map locally. The catalogue covers the primary navigation, common record labels, actions, statuses and account controls. The result is machine-translated draft copy; page-specific descriptive text and native-speaker review remain outstanding. Users can leave the static English fallback in place by not selecting the translation action.
