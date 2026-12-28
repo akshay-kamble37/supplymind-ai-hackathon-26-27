@@ -4143,6 +4143,10 @@ export default function Home() {
                 })
               }
             />
+            <p className="muted">Or continue with your verified Google account.</p>
+            <a href="/api/v1/auth/google/start" className="button secondary">
+              Continue with Google
+            </a>
             <details>
               <summary>{t(locale, "register")}</summary>
               <Form
