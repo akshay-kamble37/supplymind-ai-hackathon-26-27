@@ -4310,7 +4310,7 @@ export default function Home() {
                   : ui(locale, sections[page])
                 : "Set up your workspace"
             }
-            description={org ? pageDescriptions[page] : undefined}
+            description={org ? ui(locale, pageDescriptions[page]) : undefined}
           />
           {(!org || page === "profile") && (
             <article className="panel">
