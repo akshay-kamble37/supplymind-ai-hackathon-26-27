@@ -500,6 +500,7 @@ function Form({
         </p>
       )}
       <button
+        type="submit"
         disabled={
           busy ||
           fields.some((f) => !f.optional && f.options && !f.options.length)
@@ -768,12 +769,14 @@ function PortfolioPanel({
         </label>
         <div className="actions">
           <button
+            type="submit"
             value="optimize"
             disabled={busy || ids.length < 2 || ids.length > 20}
           >
             Optimize selected orders
           </button>
           <button
+            type="submit"
             value="scenario"
             disabled={busy || ids.length < 2 || ids.length > 20}
           >
@@ -1116,7 +1119,7 @@ function RouteEditor({
             </tbody>
           </table>
         </div>
-        <button disabled={busy}>Save route matrix</button>
+        <button type="submit" disabled={busy}>Save route matrix</button>
       </form>
     </article>
   );
@@ -1315,7 +1318,7 @@ function KnowledgePdfUpload({
           required
         />
       </label>
-      <button disabled={busy}>Upload PDF</button>
+      <button type="submit" disabled={busy}>Upload PDF</button>
     </form>
   );
 }
@@ -1874,6 +1877,7 @@ export default function Home() {
     className?: string,
   ) => (
     <button
+      type="button"
       className={className}
       disabled={busy}
       onClick={() => void mutate(path, data)}
@@ -2584,7 +2588,7 @@ export default function Home() {
   } else if (page === "twin") {
     body = (
       <>
-        <button disabled={busy} onClick={() => void getResult("/digital-twin")}>
+        <button type="button" disabled={busy} onClick={() => void getResult("/digital-twin")}>
           Load organization network
         </button>
         <Form
