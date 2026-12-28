@@ -55,14 +55,14 @@ def _translate_catalog(locale: str) -> dict[str, str]:
     translated: dict[str, str] = {}
     for offset in range(0, len(UI_LABELS), 15):
         chunk = UI_LABELS[offset:offset + 15]
-        marked = "\\n".join(f"[[SM{offset + index:03d}]] {label}" for index, label in enumerate(chunk))
+        marked = "\n".join(f"[[SM{offset + index:03d}]] {label}" for index, label in enumerate(chunk))
         response = sarvam_translate(marked, "en-IN", target, approved=True)
         body = response.get("translated_text", "")
         if not isinstance(body, str):
             raise RuntimeError("Translation provider returned an invalid catalogue")
         found: dict[int, str] = {}
         for line in body.splitlines():
-            match = re.match(r"^\\s*\\[\\[SM(\\d{3})\\]\\]\\s*(.*?)\\s*$", line)
+            match = re.match(r"^\s*\[\[SM(\d{3})\]\]\s*(.*?)\s*$", line)
             if match:
                 found[int(match.group(1))] = match.group(2)
         expected = set(range(offset, offset + len(chunk)))
