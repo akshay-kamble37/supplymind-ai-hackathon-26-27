@@ -141,6 +141,8 @@ export function ApplicationHeader({
               type="button"
               className="secondary mobile-nav-toggle ie-menu-btn"
               aria-expanded={Boolean(menuOpen)}
+              aria-controls="ie-primary-nav"
+              aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
               onClick={onToggleMenu}
             >
               {menuOpen ? "Close" : "Menu"}
@@ -176,7 +178,7 @@ export function PrimaryNavigation({
   return (
     <div className={`ie-primary-nav-wrap${menuOpen ? " ie-nav-open" : ""}`}>
       <div className="ie-primary-nav-inner">
-        <nav aria-label="Main navigation" className="ie-primary-nav">
+        <nav id="ie-primary-nav" aria-label="Main navigation" className="ie-primary-nav">
           {hasOrg ? (
             groups.map((g) => {
               const pages = g.pages.filter(allowed);
