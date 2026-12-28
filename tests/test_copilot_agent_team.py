@@ -149,12 +149,12 @@ class CopilotMultiAgentTests(unittest.TestCase):
 
     def test_auto_workflow_without_model(self):
         cases = [
-            ("Analyze stock shortage in warehouse", ["inventory", "validation"]),
-            ("Compare supplier quotes", ["procurement", "validation"]),
-            ("Check delivery carrier shipment", ["logistics", "validation"]),
-            ("Optimize best plan for minimum cost", ["optimization", "validation"]),
-            ("Simulate supplier failure scenario", ["procurement", "risk", "validation"]),
-            ("Validate budget policy constraints", ["validation"]),
+            ("Analyze stock shortage in warehouse", ["inventory", "disruption", "governance"]),
+            ("Compare supplier quotes", ["procurement", "governance"]),
+            ("Check delivery carrier shipment", ["logistics", "governance"]),
+            ("Optimize best plan for minimum cost", ["optimization", "finance", "governance"]),
+            ("Simulate supplier failure scenario", ["disruption", "simulation", "governance"]),
+            ("Validate budget policy constraints", ["governance", "finance"]),
             ("Build a recovery plan for this order", AGENT_ORDER),
             ("Help me review this order", AGENT_ORDER),
         ]
@@ -228,7 +228,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
         self.assertEqual(run["status"], "COMPLETED")
         result = run["result"]
         self.assertEqual(result["selection_mode"], "llm_manager")
-        self.assertEqual(result["selected_agents"], ["inventory", "procurement", "validation"])
+        self.assertEqual(result["selected_agents"], ["inventory", "procurement", "governance"])
         self.assertEqual(result["final_report"]["mode"], "llm_evidence_grounded")
         self.assertIs(result["final_report"]["approval_required"], True)
         for output in result["agent_outputs"].values():
@@ -246,7 +246,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
             )
         self.assertEqual(run["status"], "COMPLETED")
         self.assertEqual(run["result"]["selection_mode"], "keyword_fallback")
-        self.assertEqual(run["result"]["selected_agents"], ["inventory", "validation"])
+        self.assertEqual(run["result"]["selected_agents"], ["inventory", "governance"])
 
         def bad_allowlist(path, payload, timeout=8):
             return {"choices": [{"message": {"content": json.dumps({"agents": ["execute_purchase"]})}}]}
@@ -262,7 +262,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
             )
         self.assertEqual(run2["status"], "COMPLETED")
         self.assertEqual(run2["result"]["selection_mode"], "keyword_fallback")
-        self.assertEqual(run2["result"]["selected_agents"], ["logistics", "validation"])
+        self.assertEqual(run2["result"]["selected_agents"], ["logistics", "governance"])
 
     def test_agent_team_endpoint_compatibility_and_audit(self):
         run = post(
