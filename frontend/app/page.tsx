@@ -1437,11 +1437,14 @@ export default function Home() {
     };
   }, []);
   useEffect(() => {
+    const direction = ["ur", "ks", "sd"].includes(locale) ? "rtl" : "ltr";
     document.documentElement.lang = locale;
-    document.documentElement.dir = ["ur", "ks", "sd"].includes(locale)
-      ? "rtl"
-      : "ltr";
+    document.documentElement.dir = direction;
     localStorage.setItem("supplymind-locale", locale);
+    const secureCookie = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie =
+      "supplymind-locale=" + encodeURIComponent(locale) +
+      "; Path=/; Max-Age=31536000; SameSite=Lax" + secureCookie;
   }, [locale]);
   async function load() {
     if (!org) return;
