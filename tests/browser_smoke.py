@@ -123,7 +123,7 @@ def browser_flow(browser,url,tag):
             expect(page.get_by_role('heading',level=1)).to_have_text(name.strip(),timeout=15000)
             visited.append(name.strip())
     page.set_viewport_size({'width':390,'height':844})
-    if tag=='next':page.get_by_role('button',name='Menu +',exact=True).click()
+    if tag=='next':page.get_by_role('button',name='Menu',exact=True).click()
     nav(page,warehouse_group);wait_ui(page);tab(page,warehouse_tab);wait_ui(page)
     expect(page.get_by_role('heading',name='Warehouse directory')).to_be_visible()
     for selector in ('nav[aria-label="Main navigation"]','[aria-label="Section pages"]','h1:visible'):
