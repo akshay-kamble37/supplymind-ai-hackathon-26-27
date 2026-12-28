@@ -56,7 +56,7 @@ def _translate_catalog(locale: str) -> dict[str, str]:
     for offset in range(0, len(UI_LABELS), 15):
         chunk = UI_LABELS[offset:offset + 15]
         marked = "\n".join(f"[[SM{offset + index:03d}]] {label}" for index, label in enumerate(chunk))
-        response = sarvam_translate(marked, "en-IN", target, approved=True)
+        response = sarvam_translate(marked, "en-IN", target, approved=True, model="sarvam-translate:v1")
         body = response.get("translated_text", "")
         if not isinstance(body, str):
             raise RuntimeError("Translation provider returned an invalid catalogue")
