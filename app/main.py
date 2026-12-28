@@ -245,7 +245,7 @@ def ready(request:Request,s=Depends(db,scope="function")):
  if HOSTED:
   if engine.dialect.name!='postgresql': error(503,'Hosted demo requires PostgreSQL')
   revision=s.scalar(text('SELECT version_num FROM alembic_version'))
-  if revision!='0018_sales_outbox': error(503,'Database schema upgrade required')
+  if revision!='0019_google_identity': error(503,'Database schema upgrade required')
  worker=getattr(request.app.state,'worker_status',None)
  return {'status':'ready','database':engine.dialect.name,'mode':'hosted_demo' if HOSTED else 'local_demo','worker_state':worker.get('state') if worker else 'DISABLED','mcp_active':any(getattr(route,'path',None)=='/mcp' for route in request.app.router.routes)}
 @app.post('/api/v1/auth/register',status_code=201)
@@ -539,7 +539,7 @@ from . import action_gateway
 
 from . import workflow_jobs,extended_seed
 
-from . import account_recovery
+from . import account_recovery,google_oauth
 
 from . import management
 
