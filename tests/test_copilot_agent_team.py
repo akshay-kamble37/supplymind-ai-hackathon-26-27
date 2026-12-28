@@ -464,7 +464,7 @@ class CopilotMultiAgentTests(unittest.TestCase):
             {"order_id": self.order, "message": "Review stock and recovery", "workflow": "recovery", "locale": "en"},
             202,
         )
-        self.assertEqual(started["status"], "RUNNING")
+        self.assertEqual(started["status"], "RUNNING", f"Checkpoint start failed: {started}")
         self.assertTrue(started["result"]["checkpoint_available"])
         run_id = started["id"]
         current = started
