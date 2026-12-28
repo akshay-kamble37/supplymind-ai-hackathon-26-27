@@ -458,3 +458,29 @@ class CopilotMultiAgentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+    def test_checkpointed_agent_team_resumes_across_requests(self):
+        started = post(
+            self.admin,
+            self.root + "/agent-team/jobs",
+            {"order_id": self.order, "message": "Review stock and recovery", "workflow": "recovery", "locale": "en"},
+            202,
+        )
+        self.assertEqual(started["status"], "RUNNING")
+        self.assertTrue(started["result"]["checkpoint_available"])
+        run_id = started["id"]
+        current = started
+        for _ in range(len(AGENT_ORDER) + 2):
+            if current["status"] != "RUNNING":
+                break
+            current = post(
+                self.admin,
+                self.root + f"/agent-runs/{run_id}/resume",
+                {},
+            )
+        self.assertIn(current["status"], ("COMPLETED", "PARTIAL"))
+        self.assertEqual(current["result"]["mode"], "checkpointed_multi_agent_langgraph")
+        self.assertEqual(current["result"]["external_commitments"], False)
+        self.assertEqual(current["result"]["execution_status"], current["status"])
+        self.assertEqual(current["result"]["checkpoint_available"], True)
+        self.assertEqual(len(current["result"]["agent_outputs"]), len(AGENT_ORDER))
