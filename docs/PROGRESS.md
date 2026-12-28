@@ -286,3 +286,11 @@ This is an implementation audit, not a declaration that every original acceptanc
 - Corrected the internal scenario specialist's name and purpose: it is a resilience scenario capability, not a promoted Digital Twin product feature.
 - Remaining implementation gaps are still tracked honestly: complete per-tool semantic behavior and acceptance coverage, durable checkpoint/resume for the separate LLM specialist graph, complete translations across all 23 locales, native-speaker review, external provider account setup, and independent security/release review. These are not marked complete by this commit.
 - Per instruction, no test suites or live provider verification were run as part of this implementation-only pass.
+
+## Durable model-assisted agent execution
+
+- Added `POST /api/v1/organizations/{org_id}/agent-team/jobs` to start a nine-role LangGraph run and persist its first native checkpoint in the tenant-scoped `AgentRun.result` JSON.
+- Added `POST /api/v1/organizations/{org_id}/agent-runs/{run_id}/resume` to advance exactly one specialist/report graph segment from the last checkpoint. Each request commits its own checkpoint; the route revalidates requester permissions and the full current tool snapshot fingerprint before continuing. Changed business inputs make the run STALE rather than mixing evidence.
+- Added a maximum of two manual retries for failed runs that have a prior durable checkpoint. Checkpoint payloads remain server-side and are removed from API serialization; the client receives only checkpoint availability and progress metadata.
+- Connected the Next.js Planning Assistant to the checkpointed API and added acceptance coverage for a complete multi-request run. The previous synchronous `/copilot` and `/agent-team` APIs remain for compatibility.
+- Added a read-tool acceptance test that invokes every registered read-only tool against a seeded tenant snapshot and validates each result against its Pydantic output contract. This test and the new agent checkpoint test were added but intentionally not run in this implementation-only pass.
