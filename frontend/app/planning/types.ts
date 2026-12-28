@@ -41,7 +41,7 @@ export const AGENT_DISPLAY_NAMES: Record<AgentKey, string> = {
   disruption: "Disruption Intelligence Agent",
   finance: "Financial Intelligence Agent",
   governance: "Governance and Execution Agent",
-  simulation: "Digital Twin and Simulation Agent",
+  simulation: "Resilience Scenario Specialist",
 };
 
 export const WORKFLOW_OPTIONS: Array<{
@@ -83,11 +83,6 @@ export const WORKFLOW_OPTIONS: Array<{
     value: "governance",
     label: "Governance",
     description: "Checks budget limits, business policies, and feasibility constraints.",
-  },
-  {
-    value: "simulation",
-    label: "Simulation",
-    description: "Runs supplier outage and demand surge scenarios alongside optimization.",
   },
 ];
 
