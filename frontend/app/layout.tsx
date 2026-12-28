@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { locales } from "./locales";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,13 +9,20 @@ export const metadata: Metadata = {
     "Evidence-based supply chain planning and governed internal execution",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const cookieStore = await cookies();
+  const requestedLocale = cookieStore.get("supplymind-locale")?.value ?? "en";
+  const locale = locales.some(([key]) => key === requestedLocale)
+    ? requestedLocale
+    : "en";
+  const direction = ["ur", "ks", "sd"].includes(locale) ? "rtl" : "ltr";
+
   return (
-    <html lang="en">
+    <html lang={locale} dir={direction}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
