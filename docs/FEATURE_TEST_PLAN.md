@@ -169,3 +169,6 @@ XLSX export are not yet part of this implementation.
 - With explicit external-processing consent and Sarvam enabled, exercise `sarvam-translate:v1` across every locale code in `SARVAM_TRANSLATION_LANGUAGES`, including Bodo, Kashmiri, Manipuri and Santali.
 - Confirm the application's Odia `or-IN` maps to Sarvam text-translation `od-IN`, unsupported pairs are rejected, and text limits are enforced.
 - Native-speaker review of translated copy and complete static UI label coverage remain separate sign-off tasks.
+
+- Exercise `POST /api/v1/organizations/{org_id}/localization/ui-catalog` with and without `allow_external_processing`; only admin/manager may request it. Confirm the endpoint sends only the fixed label catalogue, validates every marker, returns all translated labels, and never includes tenant business records.
+- In the Next.js workspace, select each target locale, click the explicit Sarvam UI-translation action, reload the browser and confirm cached translations are applied to navigation, common controls, workspace descriptions and the application subtitle. Verify untranslated page-specific hints/errors remain visibly English rather than being represented as reviewed translations.
