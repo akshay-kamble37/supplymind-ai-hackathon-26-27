@@ -16,9 +16,10 @@ import urllib.request
 import jwt
 from fastapi import Depends, Request
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 
 from .db import AuthIdentity, User, now
-from .main import app, db, PH, login_cookie, email, digest, error, HOSTED, PROD
+from .main import app, db, PH, login_cookie, email, error, HOSTED, PROD
 
 STATE_COOKIE = "supplymind_google_state"
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -125,34 +126,34 @@ def google_callback(request: Request, code: str = "", state: str = "", error_cod
         client_id, client_secret, redirect_uri = settings()
         token = exchange_code(code, client_id, client_secret, redirect_uri)
         subject, address, name = verified_claims(token, client_id, nonce)
-
-        identity = s.scalar(
-            __import__("sqlalchemy").select(AuthIdentity).where(
-                AuthIdentity.provider == "google", AuthIdentity.subject == subject
-            )
-        )
-        if identity:
-            account = s.get(User, identity.user_id)
-            if not account or account.email != address:
-                raise ValueError("Google identity account needs administrator review")
-        else:
-            account = s.scalar(__import__("sqlalchemy").select(User).where(User.email == address))
-            if account is None:
-                account = User(
-                    email=address, name=name,
-                    password_hash=PH.hash(secrets.token_urlsafe(48)),
-                    email_verified_at=now(),
-                )
-                s.add(account)
-                s.flush()
-            else:
-                # A verified Google mailbox is sufficient to link this exact address.
-                account.email_verified_at = account.email_verified_at or now()
-            s.add(AuthIdentity(user_id=account.id, provider="google", subject=subject))
-            s.flush()
-
-        login_cookie(s, account, response)
-        return response
     except Exception:
-        # Avoid leaking OAuth codes, token claims, provider responses or account existence.
-        return RedirectResponse("/?auth_error=google_signin_failed", status_code=303)
+        # Do not leak OAuth codes, token claims, provider responses or account existence.
+        response = RedirectResponse("/?auth_error=google_signin_failed", status_code=303)
+        response.delete_cookie(STATE_COOKIE, path="/api/v1/auth/google", secure=secure_cookie(), httponly=True, samesite="lax")
+        return response
+
+    identity = s.scalar(select(AuthIdentity).where(
+        AuthIdentity.provider == "google", AuthIdentity.subject == subject
+    ))
+    if identity:
+        account = s.get(User, identity.user_id)
+        if not account or account.email != address:
+            return RedirectResponse("/?auth_error=google_signin_failed", status_code=303)
+    else:
+        account = s.scalar(select(User).where(User.email == address))
+        if account is None:
+            account = User(
+                email=address, name=name,
+                password_hash=PH.hash(secrets.token_urlsafe(48)),
+                email_verified_at=now(),
+            )
+            s.add(account)
+            s.flush()
+        else:
+            # A verified Google mailbox is sufficient to link this exact address.
+            account.email_verified_at = account.email_verified_at or now()
+        s.add(AuthIdentity(user_id=account.id, provider="google", subject=subject))
+        s.flush()
+
+    login_cookie(s, account, response)
+    return response
