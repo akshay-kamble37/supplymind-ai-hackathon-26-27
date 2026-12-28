@@ -419,7 +419,7 @@ def test_model_followup_and_localized_evidence(setup,monkeypatch):
     monkeypatch.setattr(agent_team,'model_request',fake_model)
     r=post(a,root+'/copilot',{'order_id':order,'message':'Analyze stock','workflow':'auto','locale':'mr'})
     assert r['status']=='COMPLETED' and r['result']['selection_mode']=='llm_manager'
-    assert r['result']['selected_agents']==['inventory','validation']
+    assert r['result']['selected_agents']==['inventory','governance']
     assert {'detect_stock_shortage','check_stock_availability'}.issubset(r['result']['selected_tools'])
     summary=r['result']['localized_summary']
     assert summary['language']=='mr' and not summary['fallback']
@@ -772,7 +772,7 @@ def test_automatic_evidence_delegation_without_model(setup,monkeypatch):
     result=r['result']
     assert result['mode']=='multi_agent_langgraph'
     assert result['selection_mode']=='keyword_router'
-    assert result['selected_agents']==['inventory','validation']
+    assert result['selected_agents']==['inventory','governance']
     assert {'get_inventory','check_stock_availability','detect_stock_shortage'}.issubset(result['selected_tools'])
     assert 'validate_business_policy' in result['selected_tools']
     assert len(result['selected_tools'])==len(set(result['selected_tools']))
