@@ -24,7 +24,8 @@ export function safeNumber(value: unknown): number | null {
 export function safeText(value: unknown, fallback = "—"): string {
   if (value === null || value === undefined || value === "") return fallback;
   if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "number" || typeof value === "boolean")
+    return String(value);
   try {
     return JSON.stringify(value);
   } catch {
@@ -44,7 +45,9 @@ export function formatLabel(value: unknown): string {
 function resolveNumberLocale(locale?: string): string {
   if (locale && locale.trim()) return locale === "en" ? "en-IN" : locale;
   if (typeof document !== "undefined" && document.documentElement.lang) {
-    return document.documentElement.lang === "en" ? "en-IN" : document.documentElement.lang;
+    return document.documentElement.lang === "en"
+      ? "en-IN"
+      : document.documentElement.lang;
   }
   return "en-IN";
 }
@@ -83,13 +86,16 @@ const PAISE_UNIT_PATTERN =
  */
 export function formatPaiseInText(value: string, locale?: string): string {
   if (!value) return value;
-  return value.replace(PAISE_UNIT_PATTERN, (match, whole: string, frac: string | undefined, offset: number) => {
-    const prefix = value.slice(Math.max(0, offset - 6), offset);
-    if (/(?:₹\s*|INR\s+|Rs\.?\s*)$/i.test(prefix)) return match;
-    const normalized = `${whole.replaceAll(",", "")}${frac ? `.${frac}` : ""}`;
-    const formatted = formatInrFromPaise(normalized, locale);
-    return formatted === "—" ? match : formatted;
-  });
+  return value.replace(
+    PAISE_UNIT_PATTERN,
+    (match, whole: string, frac: string | undefined, offset: number) => {
+      const prefix = value.slice(Math.max(0, offset - 6), offset);
+      if (/(?:₹\s*|INR\s+|Rs\.?\s*)$/i.test(prefix)) return match;
+      const normalized = `${whole.replaceAll(",", "")}${frac ? `.${frac}` : ""}`;
+      const formatted = formatInrFromPaise(normalized, locale);
+      return formatted === "—" ? match : formatted;
+    },
+  );
 }
 
 export function formatNumber(value: unknown, locale?: string): string {
@@ -100,7 +106,11 @@ export function formatNumber(value: unknown, locale?: string): string {
   }).format(numeric);
 }
 
-export function formatQuantity(value: unknown, unit = "units", locale?: string): string {
+export function formatQuantity(
+  value: unknown,
+  unit = "units",
+  locale?: string,
+): string {
   const numeric = safeNumber(value);
   if (numeric === null) return "—";
   const formatted = formatNumber(numeric, locale);
@@ -113,7 +123,9 @@ export function formatPercent(value: unknown, isFraction = true): string {
   const numeric = safeNumber(value);
   if (numeric === null) return "—";
   const pct = isFraction ? numeric * 100 : numeric;
-  const formatted = Number.isInteger(pct) ? String(pct) : pct.toFixed(1).replace(/\.0$/, "");
+  const formatted = Number.isInteger(pct)
+    ? String(pct)
+    : pct.toFixed(1).replace(/\.0$/, "");
   return `${formatted}%`;
 }
 
